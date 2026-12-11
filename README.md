@@ -1,6 +1,6 @@
 # NoBluff — skills that stop Muse from bluffing
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [繁體中文](README.zh-TW.md)
 
 **Your agent said "done". Was it?**
 
@@ -13,6 +13,8 @@ remains unverified.
 
 > 讓 Muse 不再「嘴砲式完成」：先重現、再驗證、報告附證據。
 > 三個 skill 分別處理完成驗證、證據導向 code review、根因除錯。
+
+![Proof of work verifier demo](docs/demo.svg)
 
 ## The three skills
 

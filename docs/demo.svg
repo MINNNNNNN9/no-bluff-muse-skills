@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="400" viewBox="0 0 780 400" role="img" aria-label="Terminal demo of the proof of work verifier reporting VERIFIED">
+<rect width="780" height="400" rx="14" fill="#0b1220"/>
+<rect width="780" height="44" rx="14" fill="#121c30"/>
+<circle cx="28" cy="22" r="7" fill="#ff5f57"/>
+<circle cx="52" cy="22" r="7" fill="#febc2e"/>
+<circle cx="76" cy="22" r="7" fill="#28c840"/>
+<text x="390" y="28" text-anchor="middle" font-family="monospace" font-size="14" fill="#93a4bf">proof_of_work — verify.py</text>
+<text x="32" y="92" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#e8eef8" opacity="0">$ python3 skills/proof_of_work/scripts/verify.py . --claim README.md<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.040;0.075;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+<text x="32" y="126" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#e8eef8" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.115;0.150;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+<text x="32" y="160" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#38e1c6" opacity="0">## Proof of work: VERIFIED<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.190;0.225;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+<text x="32" y="194" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#a7f3d0" opacity="0">✓ claimed file exists: README.md<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.265;0.300;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+<text x="32" y="228" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#a7f3d0" opacity="0">✓ no secrets in added lines<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.340;0.375;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+<text x="32" y="262" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#a7f3d0" opacity="0">✓ test suite: python3 -m unittest discover -s tests — exit code 0<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.415;0.450;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+<text x="32" y="296" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#93a4bf" opacity="0">Changed: 2 file(s), untracked: 1 file(s)<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.490;0.525;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+<text x="32" y="330" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#e8eef8" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.565;0.600;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+<text x="32" y="364" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16.5" fill="#ffb454" opacity="0">A claim without this evidence is not done.<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.640;0.675;0.97;1" dur="10.0s" repeatCount="indefinite"/></text>
+</svg>

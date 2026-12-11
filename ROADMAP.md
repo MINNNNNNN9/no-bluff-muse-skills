@@ -6,10 +6,10 @@ evidence the skills demand from everyone else.
 
 ## v0.1.x — polish the launch
 
-- [ ] Add CI workflow through the web UI (`docs/adding-ci.md`)
-- [ ] Add repository topics for discoverability
-- [ ] Add a short terminal demo (asciinema or GIF) to the README
-- [ ] Full Traditional Chinese README (`README.zh-TW.md`)
+- [x] Add CI workflow through the web UI (`docs/adding-ci.md`)
+- [x] Add repository topics for discoverability
+- [x] Add a short terminal demo (asciinema or GIF) to the README
+- [x] Full Traditional Chinese README (`README.zh-TW.md`)
 
 ## v0.2 — prove it works
 
