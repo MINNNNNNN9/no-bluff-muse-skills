@@ -1,0 +1,5 @@
+name: "proof_of_work"
+title: "Proof of Work"
+description: "Verify a coding task with tests, diff inspection, and a bundled checker before claiming it is done."
+category: "Work and knowledge"
+include_in_prompt: true
