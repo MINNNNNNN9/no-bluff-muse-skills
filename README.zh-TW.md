@@ -1,0 +1,84 @@
+# NoBluff — 讓 Muse 不再嘴砲式完成的 skills
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[English](README.md)
+
+**你的 agent 說「完成了」。真的嗎？**
+
+AI agent 很擅長聽起來像做完了。沒跑過的測試、沒建立的檔案、
+沒重現就「修好」的 bug——摘要永遠寫得一樣漂亮。NoBluff 是一組
+[Muse](https://muse.ai) skills，把形容詞換成證據：先重現、
+用檢查器驗證、報告還沒驗證的部分。
+
+## 三個 skills
+
+### proof_of_work — 「完成」必須有證明
+
+宣稱完成前，Muse 必須先說清楚要證明什麼、修 bug 前先重現，
+並執行附帶的檢查器：
+
+```bash
+python3 skills/proof_of_work/scripts/verify.py /path/to/project --claim new_file.py
+```
+
+檢查器會自動偵測並執行測試指令（npm / cargo / go / unittest /
+pytest / make）、摘要 git diff、掃描新增行裡的密鑰、debug 殘留與
+新的 TODO，並確認宣稱建立的檔案真的存在。結束碼：`0` 已驗證、
+`1` 失敗、`2` 無法判定。不是 `VERIFIED` 就不准說完成，
+除非明說哪裡沒查到。
+
+### evidence_code_review — 每個發現都能重現
+
+每個 review 發現都必須附上觸發輸入與實際輸出，證明不了就降級
+成問題。發現依後果排序（資料遺失 → 安全 → 崩潰 → 結果錯誤 →
+風格），附檔案與行號、修正方向，最後給明確結論，
+並列出沒有 review 的部分。
+
+### root_cause_debugging — 用假設，不用感覺
+
+先讓失敗穩定重現，寫下互相競爭的假設，優先跑最能推翻自己
+假設的檢查，bisect 歷史、輸入與程式路徑，修根因不修症狀，
+最後用回歸測試守住。
+
+## 安裝
+
+```bash
+git clone https://github.com/MINNNNNNN9/no-bluff-muse-skills.git
+cd no-bluff-muse-skills
+python3 tools/install.py            # 安裝到 ~/workspace/custom-skills
+python3 tools/install.py --dry-run  # 先預覽
+```
+
+安裝後開一個新的 Muse 對話，skill 清單就會更新。
+也可以手動把 `skills/` 裡任一資料夾複製到 custom-skills 目錄。
+
+## 為什麼是這三個
+
+Muse 內建 skill 涵蓋旅遊、購物、email、健康，卻沒有開發者
+真正會交辦的工作：完成程式、review 程式、除錯程式。
+這三個 skill 補上這個缺口，圍繞同一個原則：
+**沒有證據的宣稱，不算完成。** 它們可以串連使用：
+除錯找根因，proof of work 驗證修復，evidence review 檢查別人的。
+
+## 品質門檻
+
+這個 repo 用自己的標準要求自己：
+
+- `python3 tools/lint_skills.py` 驗證每個 skill 符合 Muse 格式
+- `python3 -m unittest discover -s tests` 涵蓋檢查器、linter、安裝器
+- CI 在每次 push 時自動執行以上檢查
+
+## 範例與文件
+
+- [`examples/before-after.md`](examples/before-after.md) — 同一個任務，有無 NoBluff 的報告差異
+- [`ROADMAP.md`](ROADMAP.md) — v0.2 之後的逐步規劃
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — 貢獻方式
+
+## 貢獻
+
+歡迎新 skill，前提是它要讓 agent 產生證據，而不是更好聽的文字。
+如果 NoBluff 抓到你的 agent 在嘴砲，給顆 ⭐ 能讓更多人找到它。
+
+## 授權
+
+MIT
