@@ -1,0 +1,5 @@
+name: "evidence_code_review"
+title: "Evidence Code Review"
+description: "Review code changes with reproduced findings, severity ranking, and an explicit verdict."
+category: "Work and knowledge"
+include_in_prompt: true

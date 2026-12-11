@@ -1,0 +1,5 @@
+name: "root_cause_debugging"
+title: "Root Cause Debugging"
+description: "Debug by reproduction, competing hypotheses, and bisection, then prove the fix with a regression test."
+category: "Work and knowledge"
+include_in_prompt: true
