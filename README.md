@@ -1,5 +1,7 @@
 # NoBluff — skills that stop Muse from bluffing
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **Your agent said "done". Was it?**
 
 AI agents are great at sounding finished. Tests that never ran, files
@@ -10,10 +12,11 @@ evidence: reproduce first, verify with a checker script, report what
 remains unverified.
 
 > 讓 Muse 不再「嘴砲式完成」：先重現、再驗證、報告附證據。
+> 三個 skill 分別處理完成驗證、證據導向 code review、根因除錯。
 
 ## The three skills
 
-### proof_of_work — "done" means proven
+### 🔍 proof_of_work — "done" means proven
 
 Before reporting completion, Muse must state the claim, reproduce the
 bug before fixing it, and run the bundled checker:
@@ -22,21 +25,32 @@ bug before fixing it, and run the bundled checker:
 python3 skills/proof_of_work/scripts/verify.py /path/to/project --claim new_file.py
 ```
 
-The checker detects and runs the test command (npm / cargo / go /
-unittest / pytest / make), summarises the git diff, scans added lines
+```
+## Proof of work: VERIFIED
+
+- ✅ claimed file exists: new_file.py
+- ✅ no secrets in added lines
+- ✅ test suite: python3 -m unittest discover -s tests — exit code 0
+
+Changed: 2 file(s), untracked: 1 file(s)
+```
+
+The checker detects the test command (npm / cargo / go / unittest /
+pytest / make), runs it, summarises the git diff, scans added lines
 for secrets, debug leftovers, and new TODOs, and verifies claimed
 files exist. Exit codes: `0` verified, `1` failed, `2` inconclusive —
 and the skill forbids reporting "done" on anything but `VERIFIED`
 without saying what could not be checked.
 
-### evidence_code_review — findings you can reproduce
+### 🧾 evidence_code_review — findings you can reproduce
 
 Every review finding must ship with a triggering input and observed
 output, or be downgraded to a question. Findings are ranked by user
-consequence, each with file/line and a fix direction, and the review
-ends with an explicit verdict plus what was *not* reviewed.
+consequence (data loss → security → crashes → wrong results → style),
+each with file/line and a fix direction, and the review ends with an
+explicit verdict plus what was *not* reviewed.
 
-### root_cause_debugging — hypotheses, not vibes
+### 🧭 root_cause_debugging — hypotheses, not vibes
 
 Reproduce on demand, write down competing hypotheses, run the check
 most likely to prove your favourite one wrong, bisect history / input /
@@ -54,22 +68,46 @@ python3 tools/install.py --dry-run  # preview first
 
 Then start a new Muse conversation so the skill list refreshes.
 Manual install works too: copy any folder from `skills/` into your
-custom-skills directory.
+custom-skills directory. Each skill is self-contained
+(`SKILL.md` + `skill.yaml`, plus scripts/references where needed).
+
+## Why these three
+
+Muse ships with strong skills for travel, shopping, email, and
+health — but nothing for the work developers actually delegate:
+finishing code, reviewing code, and debugging code. These three fill
+that gap around one principle: **a claim without evidence is not
+done.** They compose: debugging finds the cause, proof of work
+verifies the fix, evidence review checks someone else's.
 
 ## Quality bar
 
 This repo holds itself to its own standard:
 
 - `python3 tools/lint_skills.py` validates every skill against the
-  Muse skill format.
-- `python3 -m unittest discover -s tests` covers the verifier, the
+  Muse skill format (metadata, structure, no placeholders, no secrets).
+- `python3 -m unittest discover -s tests` — 10 tests covering the
+  verifier (pass / fail / inconclusive / secret detection), the
   linter, and the installer.
-- CI runs both on every push, and dogfoods the verifier on this repo.
+- A ready-to-paste CI workflow lives in [`docs/adding-ci.md`](docs/adding-ci.md) (GitHub only lets the repo owner add workflow files through the web UI).
 
-## Roadmap
+## Examples
 
-- Before/after examples
-- Contribution guide
+- [`examples/before-after.md`](examples/before-after.md) — the same
+  task reported with and without NoBluff.
+- [`skills/proof_of_work/references/checklists.md`](skills/proof_of_work/references/checklists.md)
+  — verification checklists per change type.
+- [`skills/evidence_code_review/references/severity-guide.md`](skills/evidence_code_review/references/severity-guide.md)
+  — how findings are ranked.
+- [`skills/root_cause_debugging/references/bisection-playbook.md`](skills/root_cause_debugging/references/bisection-playbook.md)
+  — bisecting history, input, and code paths.
+
+## Contributing
+
+New skills are welcome if they follow the same rule: they must make
+the agent produce evidence, not just better-sounding text. See
+[CONTRIBUTING.md](CONTRIBUTING.md). If NoBluff caught your agent
+bluffing, a ⭐ helps other people find it.
 
 ## License
 
