@@ -1,0 +1,119 @@
+"""Tests for proof_of_work/scripts/verify.py and the skill linter.
+
+Run from the repo root:  python3 -m unittest discover -s tests -v
+"""
+
+import importlib.util
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+verify = load_module("verify", ROOT / "skills/proof_of_work/scripts/verify.py")
+lint = load_module("lint_skills", ROOT / "tools/lint_skills.py")
+install = load_module("install", ROOT / "tools/install.py")
+
+
+def make_project(tmp: Path, test_body: str = "assert True") -> Path:
+    (tmp / "tests").mkdir()
+    (tmp / "tests" / "test_sample.py").write_text(
+        f"import unittest\n\n\nclass T(unittest.TestCase):\n"
+        f"    def test_it(self):\n        {test_body}\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp, check=True)
+    subprocess.run(["git", "commit", "-qm", "init"], cwd=tmp, check=True)
+    return tmp
+
+
+class TestVerify(unittest.TestCase):
+    def test_verified_when_tests_pass_and_claim_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "feature.py").write_text("VALUE = 1\n", encoding="utf-8")
+            report = verify.verify(root, None, ["feature.py"])
+            self.assertEqual(report["verdict"], "VERIFIED")
+            self.assertEqual(report["exit_code"], 0)
+
+    def test_failed_when_tests_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp), test_body="assert False")
+            report = verify.verify(root, None, [])
+            self.assertEqual(report["verdict"], "FAILED")
+            self.assertEqual(report["exit_code"], 1)
+
+    def test_failed_when_claimed_file_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            report = verify.verify(root, None, ["does_not_exist.py"])
+            self.assertEqual(report["verdict"], "FAILED")
+
+    def test_secret_in_new_file_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "config.py").write_text(
+                'API_KEY = "sk-' + "a" * 40 + '"\n', encoding="utf-8")
+            report = verify.verify(root, None, [])
+            self.assertEqual(report["verdict"], "FAILED")
+            self.assertTrue(report["scan"]["secrets"])
+
+    def test_debug_leftover_warns_but_does_not_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "app.js").write_text("console.log('hi');\n", encoding="utf-8")
+            report = verify.verify(root, None, [])
+            self.assertEqual(report["verdict"], "VERIFIED")
+            self.assertTrue(report["scan"]["debug_leftovers"])
+
+    def test_inconclusive_without_test_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            report = verify.verify(root, None, [])
+            self.assertIn(report["verdict"], ("INCONCLUSIVE", "PARTIALLY VERIFIED"))
+            self.assertEqual(report["exit_code"], 2)
+
+    def test_detects_unittest_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            command = verify.detect_test_command(root)
+            self.assertIn("unittest", command)
+
+
+class TestRepoItself(unittest.TestCase):
+    def test_all_skills_lint_clean(self):
+        for folder in sorted((ROOT / "skills").iterdir()):
+            if folder.is_dir():
+                self.assertEqual(lint.lint_skill(folder), [], folder.name)
+
+    def test_installer_discovers_three_skills(self):
+        names = [path.name for path in install.discover_skills()]
+        self.assertEqual(
+            names,
+            ["evidence_code_review", "proof_of_work", "root_cause_debugging"],
+        )
+
+    def test_installer_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "custom-skills"
+            installed = install.install(target, dry_run=True)
+            self.assertEqual(len(installed), 3)
+            self.assertFalse(target.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

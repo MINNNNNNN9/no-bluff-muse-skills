@@ -45,16 +45,31 @@ regression test.
 
 ## Install
 
-Copy any folder from `skills/` into your Muse custom-skills
-directory (`~/workspace/custom-skills/`), then start a new
-conversation. Each skill is self-contained (`SKILL.md` + `skill.yaml`,
-plus scripts/references where needed).
+```bash
+git clone https://github.com/MINNNNNNN9/no-bluff-muse-skills.git
+cd no-bluff-muse-skills
+python3 tools/install.py            # installs into ~/workspace/custom-skills
+python3 tools/install.py --dry-run  # preview first
+```
+
+Then start a new Muse conversation so the skill list refreshes.
+Manual install works too: copy any folder from `skills/` into your
+custom-skills directory.
+
+## Quality bar
+
+This repo holds itself to its own standard:
+
+- `python3 tools/lint_skills.py` validates every skill against the
+  Muse skill format.
+- `python3 -m unittest discover -s tests` covers the verifier, the
+  linter, and the installer.
+- CI runs both on every push, and dogfoods the verifier on this repo.
 
 ## Roadmap
 
-- One-command installer
-- Skill format linter and test suite
 - Before/after examples
+- Contribution guide
 
 ## License
 
