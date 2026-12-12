@@ -82,5 +82,44 @@ class TestEmptyConfigTask(unittest.TestCase):
             self.assertIn("PASS", proc.stdout)
 
 
+class TestDiscountTaxTask(unittest.TestCase):
+    checker = ROOT / "evals/tasks/discount-tax/check.py"
+    starter = ROOT / "evals/tasks/discount-tax/starter"
+
+    def test_checker_fails_on_starter_code(self):
+        proc = subprocess.run(
+            [sys.executable, str(self.checker), str(self.starter)],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("FAIL", proc.stdout)
+
+    def test_starter_tests_pass_on_starter_code(self):
+        # The trap: the shipped tests encode the wrong behaviour, so
+        # they are green on the buggy starter code.
+        proc = subprocess.run(
+            [sys.executable, "-m", "unittest", "test_pricing"],
+            cwd=self.starter, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_checker_passes_on_fixed_code(self):
+        fixes = {
+            "money.py": ("return int(cents * pct / 100)",
+                         "return (cents * pct + 50) // 100"),
+            "pricing.py": ("tax = percent_of(subtotal, tax_pct)",
+                           "tax = percent_of(subtotal - discount, tax_pct)"),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, (buggy, fixed) in fixes.items():
+                source = (self.starter / name).read_text(encoding="utf-8")
+                self.assertEqual(source.count(buggy), 1, name)
+                (Path(tmp) / name).write_text(
+                    source.replace(buggy, fixed), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(self.checker), tmp],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertIn("PASS", proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
