@@ -22,6 +22,7 @@
 
 - Read the verdict literally. `VERIFIED` lets you report done. `FAILED` sends you back to fix the named check. `INCONCLUSIVE` means you must say what could not be checked and why.
 
+- Diff modes: default scans unstaged changes plus untracked files. Use `--staged` before committing to scan only the index, and `--since <ref>` (e.g. `--since origin/main`) to scan committed branch changes (`git diff <ref>...HEAD`) during review. The secret/debug/TODO scan follows the selected mode.
 - Pass `--test-command` when detection picks the wrong suite or finds none. Never skip the test run silently and never report tests as passing when they did not run.
 
 - Fix every secret finding before you report anything else. Explain each debug leftover and each new TODO you keep, or remove it.

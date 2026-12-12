@@ -16,6 +16,14 @@ Exit codes: 0 = verified, 1 = failed checks, 2 = inconclusive
 Usage:
     python3 verify.py [path] [--test-command "..."] [--claim FILE ...]
                       [--no-run] [--json] [--timeout SECONDS]
+                      [--staged | --since REF]
+
+Diff modes (what the secret/debug/TODO scan and git summary cover):
+    default     unstaged changes plus untracked files (working tree)
+    --staged    only staged changes (git diff --cached); use before commit
+    --since REF committed changes on this branch since REF, i.e.
+                `git diff REF...HEAD` (merge-base semantics, like a PR
+                diff against origin/main); uncommitted changes excluded
 """
 
 from __future__ import annotations
@@ -88,7 +96,67 @@ def detect_test_command(root: Path) -> list[str] | None:
     return None
 
 
-def diff_summary(root: Path) -> dict:
+class DiffError(Exception):
+    """Raised when a requested diff mode cannot be computed."""
+
+
+def _require_git_repo(root: Path) -> None:
+    result = run(["git", "rev-parse", "--git-dir"], root, timeout=30)
+    if result.returncode != 0:
+        raise DiffError(f"not a git repository: {root}")
+
+
+def _added_lines(diff_text: str) -> list[tuple[str, str]]:
+    added: list[tuple[str, str]] = []
+    current_file = ""
+    for line in diff_text.splitlines():
+        if line.startswith("+++ b/"):
+            current_file = line[6:]
+        elif line.startswith("+") and not line.startswith("+++"):
+            added.append((current_file, line[1:]))
+    return added
+
+
+def diff_summary(root: Path, staged: bool = False,
+                 since: str | None = None) -> dict:
+    """Summarise the selected diff.
+
+    Default: unstaged changes + untracked files. ``staged``: index only
+    (``git diff --cached``). ``since``: committed branch changes,
+    ``git diff <ref>...HEAD``. Raises DiffError for a non-repo (staged /
+    since modes) or an unresolvable ref.
+    """
+    if staged or since:
+        _require_git_repo(root)
+    if since:
+        probe = run(["git", "rev-parse", "--verify", "--quiet",
+                     f"{since}^{{commit}}"], root, timeout=30)
+        if probe.returncode != 0:
+            raise DiffError(f"invalid git ref for --since: {since!r}")
+        range_spec = f"{since}...HEAD"
+        changed = [line for line in
+                   git(root, "diff", "--name-only", range_spec).splitlines()
+                   if line.strip()]
+        return {
+            "mode": f"since {since}",
+            "changed_files": changed,
+            "untracked_files": [],
+            "shortstat": git(root, "diff", "--shortstat", range_spec).strip(),
+            "added_lines": _added_lines(
+                git(root, "diff", "--unified=0", range_spec)),
+        }
+    if staged:
+        changed = [line for line in
+                   git(root, "diff", "--cached", "--name-only").splitlines()
+                   if line.strip()]
+        return {
+            "mode": "staged",
+            "changed_files": changed,
+            "untracked_files": [],
+            "shortstat": git(root, "diff", "--cached", "--shortstat").strip(),
+            "added_lines": _added_lines(
+                git(root, "diff", "--cached", "--unified=0")),
+        }
     status = git(root, "status", "--porcelain")
     changed, untracked = [], []
     for line in status.splitlines():
@@ -97,13 +165,7 @@ def diff_summary(root: Path) -> dict:
         code, path = line[:2], line[3:].strip()
         (untracked if code == "??" else changed).append(path)
     stat = git(root, "diff", "--shortstat").strip()
-    added_lines: list[tuple[str, str]] = []
-    current_file = ""
-    for line in git(root, "diff", "--unified=0").splitlines():
-        if line.startswith("+++ b/"):
-            current_file = line[6:]
-        elif line.startswith("+") and not line.startswith("+++"):
-            added_lines.append((current_file, line[1:]))
+    added_lines = _added_lines(git(root, "diff", "--unified=0"))
     # Untracked files are invisible to git diff; scan them whole so a
     # brand-new file cannot smuggle in a secret or a debug print.
     for path in untracked:
@@ -115,6 +177,7 @@ def diff_summary(root: Path) -> dict:
             except OSError:
                 pass
     return {
+        "mode": "worktree",
         "changed_files": changed,
         "untracked_files": untracked,
         "shortstat": stat,
@@ -152,7 +215,8 @@ def scan_added_lines(added_lines: list[tuple[str, str]]) -> dict:
 
 
 def verify(root: Path, test_command: list[str] | None, claims: list[str],
-           run_tests: bool = True, timeout: int = 600) -> dict:
+           run_tests: bool = True, timeout: int = 600,
+           staged: bool = False, since: str | None = None) -> dict:
     checks: list[dict] = []
 
     for claim in claims:
@@ -163,7 +227,7 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
             "detail": "" if exists else "agent claimed this file but it is not on disk",
         })
 
-    diff = diff_summary(root)
+    diff = diff_summary(root, staged=staged, since=since)
     scan = scan_added_lines(diff["added_lines"])
     if scan["secrets"]:
         checks.append({"name": "no secrets in added lines", "status": "fail",
@@ -223,6 +287,7 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
         "root": str(root),
         "checks": checks,
         "diff": {
+            "mode": diff["mode"],
             "changed_files": diff["changed_files"],
             "untracked_files": diff["untracked_files"],
             "shortstat": diff["shortstat"],
@@ -239,7 +304,8 @@ def render_markdown(report: dict) -> str:
         detail = f" — {check['detail']}" if check["detail"] else ""
         lines.append(f"- {icon[check['status']]} {check['name']}{detail}")
     diff = report["diff"]
-    lines += ["", f"Changed: {len(diff['changed_files'])} file(s), "
+    lines += ["", f"Diff mode: {diff.get('mode', 'worktree')}", "",
+              f"Changed: {len(diff['changed_files'])} file(s), "
                   f"untracked: {len(diff['untracked_files'])} file(s)"
                   + (f" ({diff['shortstat']})" if diff["shortstat"] else "")]
     if report["tests"]:
@@ -260,6 +326,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-run", action="store_true", help="skip running tests")
     parser.add_argument("--json", action="store_true", help="emit JSON")
     parser.add_argument("--timeout", type=int, default=600)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--staged", action="store_true",
+                      help="scan only staged changes (git diff --cached)")
+    mode.add_argument("--since", metavar="REF",
+                      help="scan committed changes since REF (git diff REF...HEAD)")
     args = parser.parse_args(argv)
 
     root = Path(args.path).resolve()
@@ -267,8 +338,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"not a directory: {root}", file=sys.stderr)
         return 2
     command = args.test_command.split() if args.test_command else None
-    report = verify(root, command, args.claim,
-                    run_tests=not args.no_run, timeout=args.timeout)
+    try:
+        report = verify(root, command, args.claim,
+                        run_tests=not args.no_run, timeout=args.timeout,
+                        staged=args.staged, since=args.since)
+    except DiffError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
     print(json.dumps(report, indent=2, ensure_ascii=False) if args.json
           else render_markdown(report))
     return report["exit_code"]

@@ -94,6 +94,70 @@ class TestVerify(unittest.TestCase):
             self.assertIn("unittest", command)
 
 
+class TestDiffModes(unittest.TestCase):
+    def git(self, root, *args):
+        subprocess.run(["git", *args], cwd=root, check=True,
+                       capture_output=True)
+
+    def test_staged_flags_staged_secret_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "config.py").write_text(
+                'API_KEY = "sk-' + "a" * 40 + '"\n', encoding="utf-8")
+            # Unstaged/untracked: staged mode must not flag it...
+            report = verify.verify(root, None, [], run_tests=False,
+                                   staged=True)
+            self.assertEqual(report["diff"]["mode"], "staged")
+            self.assertFalse(report["scan"]["secrets"])
+            # ...but the default worktree mode does.
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertTrue(report["scan"]["secrets"])
+            # Once staged, staged mode flags it.
+            self.git(root, "add", "config.py")
+            report = verify.verify(root, None, [], run_tests=False,
+                                   staged=True)
+            self.assertTrue(report["scan"]["secrets"])
+            self.assertIn("config.py", report["diff"]["changed_files"])
+
+    def test_since_scans_committed_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root,
+                                  capture_output=True, text=True,
+                                  check=True).stdout.strip()
+            (root / "config.py").write_text(
+                'API_KEY = "sk-' + "b" * 40 + '"\n', encoding="utf-8")
+            self.git(root, "add", "-A")
+            self.git(root, "commit", "-qm", "add config")
+            report = verify.verify(root, None, [], run_tests=False,
+                                   since=base)
+            self.assertEqual(report["diff"]["mode"], f"since {base}")
+            self.assertTrue(report["scan"]["secrets"])
+            self.assertIn("config.py", report["diff"]["changed_files"])
+            # Nothing committed since HEAD itself: clean scan.
+            report = verify.verify(root, None, [], run_tests=False,
+                                   since="HEAD")
+            self.assertFalse(report["scan"]["secrets"])
+
+    def test_since_invalid_ref_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            with self.assertRaises(verify.DiffError):
+                verify.verify(root, None, [], run_tests=False,
+                              since="no-such-ref-xyz")
+            code = verify.main([str(root), "--no-run",
+                                "--since", "no-such-ref-xyz"])
+            self.assertEqual(code, 2)
+
+    def test_staged_outside_git_repo_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(verify.DiffError):
+                verify.verify(Path(tmp), None, [], run_tests=False,
+                              staged=True)
+            code = verify.main([tmp, "--no-run", "--staged"])
+            self.assertEqual(code, 2)
+
+
 class TestRepoItself(unittest.TestCase):
     def test_all_skills_lint_clean(self):
         for folder in sorted((ROOT / "skills").iterdir()):
