@@ -88,7 +88,7 @@ This repo holds itself to its own standard:
 
 - `python3 tools/lint_skills.py` validates every skill against the
   Muse skill format (metadata, structure, no placeholders, no secrets).
-- `python3 -m unittest discover -s tests` — 10 tests covering the
+- `python3 -m unittest discover -s tests` — 18 tests covering the
   verifier (pass / fail / inconclusive / secret detection), the
   linter, and the installer.
 - A ready-to-paste CI workflow lives in [`docs/adding-ci.md`](docs/adding-ci.md) (GitHub only lets the repo owner add workflow files through the web UI).
