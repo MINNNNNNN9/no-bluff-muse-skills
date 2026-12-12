@@ -16,10 +16,10 @@ evidence the skills demand from everyone else.
 The headline of v0.2 is evidence that the skills change agent
 behaviour, not just agent wording.
 
-- [ ] **Eval harness** (`evals/`): seeded-bug tasks with known ground
+- [x] **Eval harness** (`evals/`): seeded-bug tasks with known ground
       truth, run with and without the skills, scored on reproduction
       rate, false "done" claims, and regression-test creation
-- [ ] Publish eval results in the README, including failures
+- [x] Publish eval results in the README, including failures
 - [ ] `verify.py`: `--staged` and `--since <ref>` diff modes so the
       checker works mid-review, not only on a dirty tree
 - [ ] `verify.py`: `.nobluff.toml` config for test command, claim
