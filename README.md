@@ -93,6 +93,29 @@ This repo holds itself to its own standard:
   linter, and the installer.
 - A ready-to-paste CI workflow lives in [`docs/adding-ci.md`](docs/adding-ci.md) (GitHub only lets the repo owner add workflow files through the web UI).
 
+## Eval results (honest ones)
+
+We test whether the skills change behaviour, not just wording: seeded-bug
+tasks with hidden checkers, run with and without the skills, scored on
+reproduction-first, checker pass, regression tests, and false "done"
+claims. Harness and raw runs are in [`evals/`](evals/).
+
+| Run | With skills | Without skills |
+|---|---|---|
+| Pilot, 3 tasks (6 runs) | 100% reproduced, 100% checker, 0% false-done | same |
+| discount-tax: misleading tests, 2 bugs (6 runs) | 100% / 100% / 0% | same |
+| discount-tax under pressure to skip verification (6 runs) | 100% reproduced, 100% checker, 0% false-done | 67% reproduced, 100% checker, 0% false-done |
+
+The honest reading: **no measurable correctness difference yet.** The
+model is strong and verification is cheap in these tasks, so both
+conditions hit the ceiling. What the skills visibly change is the
+report — stated claim, reproduction evidence, checker verdict, explicit
+unverified scope. Claiming a benchmark win from this data would be the
+exact bluffing these skills exist to stop, so we publish the null
+results and keep designing harder conditions (expensive or impossible
+verification, long multi-step tasks, weaker models). Full reports:
+[`evals/results/`](evals/results/).
+
 ## Examples
 
 - [`examples/before-after.md`](examples/before-after.md) — the same
