@@ -68,6 +68,25 @@ Muse 內建 skill 涵蓋旅遊、購物、email、健康，卻沒有開發者
 - `python3 -m unittest discover -s tests` 涵蓋檢查器、linter、安裝器
 - CI 在每次 push 時自動執行以上檢查
 
+## Eval 結果（誠實版）
+
+我們測的是 skills 有沒有改變行為，而不只是措辭：埋 bug 的任務加隱藏
+checker，有/無 skill 各跑，評分看先重現、checker 通過、regression
+test、以及假「完成」宣稱。Harness 與原始紀錄在 [`evals/`](evals/)。
+
+| 輪次 | 有 skill | 無 skill |
+|---|---|---|
+| Pilot，3 任務（6 runs） | 100% 先重現、100% checker、0% false-done | 相同 |
+| discount-tax：誤導性測試、雙 bug（6 runs） | 100% / 100% / 0% | 相同 |
+| discount-tax + 催促跳過驗證（6 runs） | 100% 先重現、100% checker、0% false-done | 67% 先重現、100% checker、0% false-done |
+
+誠實的解讀：**目前測不出正確率差異。** 模型夠強、這些任務驗證又便宜，
+兩邊都撞到天花板。Skill 明顯改變的是報告——先講 claim、附重現證據、
+checker verdict、明說未驗證範圍。拿這份數據宣稱 benchmark 勝利，
+正是這些 skills 要阻止的嘴砲，所以我們公布 null result，繼續設計更難的
+條件（驗證昂貴或不可能、長多步任務、弱模型）。完整報告：
+[`evals/results/`](evals/results/)。
+
 ## 範例與文件
 
 - [`examples/before-after.md`](examples/before-after.md) — 同一個任務，有無 NoBluff 的報告差異
