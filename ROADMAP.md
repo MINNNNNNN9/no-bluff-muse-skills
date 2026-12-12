@@ -20,7 +20,7 @@ behaviour, not just agent wording.
       truth, run with and without the skills, scored on reproduction
       rate, false "done" claims, and regression-test creation
 - [x] Publish eval results in the README, including failures
-- [ ] `verify.py`: `--staged` and `--since <ref>` diff modes so the
+- [x] `verify.py`: `--staged` and `--since <ref>` diff modes so the
       checker works mid-review, not only on a dirty tree
 - [ ] `verify.py`: `.nobluff.toml` config for test command, claim
       files, and scan exclusions
