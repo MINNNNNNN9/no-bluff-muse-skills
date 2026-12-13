@@ -24,6 +24,7 @@
 
 - Diff modes: default scans unstaged changes plus untracked files. Use `--staged` before committing to scan only the index, and `--since <ref>` (e.g. `--since origin/main`) to scan committed branch changes (`git diff <ref>...HEAD`) during review. The secret/debug/TODO scan follows the selected mode.
 - Pass `--test-command` when detection picks the wrong suite or finds none. Never skip the test run silently and never report tests as passing when they did not run.
+- A project may pin defaults in `.nobluff.toml` at its root (`test_command`, `claim_files`, `exclude` scan-exclusion globs); flags override the config, and `--claim` adds to its `claim_files`. Unknown keys are an error, and the report names the config and its exclusions — an excluded path is skipped, never hidden.
 
 - Fix every secret finding before you report anything else. Explain each debug leftover and each new TODO you keep, or remove it.
 

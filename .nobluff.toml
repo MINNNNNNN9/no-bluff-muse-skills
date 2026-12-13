@@ -1,0 +1,3 @@
+# Dogfood: this repo verifies itself with its own checker.
+test_command = "python3 -m unittest discover -s tests"
+claim_files = ["README.md"]

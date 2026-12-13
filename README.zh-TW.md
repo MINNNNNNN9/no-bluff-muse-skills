@@ -27,6 +27,18 @@ pytest / make）、摘要 git diff、掃描新增行裡的密鑰、debug 殘留�
 `1` 失敗、`2` 無法判定。不是 `VERIFIED` 就不准說完成，
 除非明說哪裡沒查到。
 
+專案可在根目錄用 `.nobluff.toml` 固定預設值（命令列旗標優先；
+`--claim` 是加到 `claim_files` 上）：
+
+```toml
+test_command = "python3 -m unittest discover -s tests"
+claim_files = ["README.md"]
+exclude = ["fixtures/**", "*.snap"]  # 掃描時跳過的路徑
+```
+
+不認識的 key 會直接報錯、不會被默默忽略——打錯字的設定不能變成
+「從來沒跑過的檢查」；報告也會列出用的 config 與排除清單。
+
 ### evidence_code_review — 每個發現都能重現
 
 每個 review 發現都必須附上觸發輸入與實際輸出，證明不了就降級

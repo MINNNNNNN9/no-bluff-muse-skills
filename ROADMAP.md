@@ -22,7 +22,7 @@ behaviour, not just agent wording.
 - [x] Publish eval results in the README, including failures
 - [x] `verify.py`: `--staged` and `--since <ref>` diff modes so the
       checker works mid-review, not only on a dirty tree
-- [ ] `verify.py`: `.nobluff.toml` config for test command, claim
+- [x] `verify.py`: `.nobluff.toml` config for test command, claim
       files, and scan exclusions
 - [ ] `verify.py`: pre-commit hook example
 - [ ] proof_of_work: claim checklist template in `references/`

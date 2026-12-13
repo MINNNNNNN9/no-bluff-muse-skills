@@ -44,6 +44,19 @@ files exist. Exit codes: `0` verified, `1` failed, `2` inconclusive —
 and the skill forbids reporting "done" on anything but `VERIFIED`
 without saying what could not be checked.
 
+Pin per-project defaults in `.nobluff.toml` at the project root
+(flags override it; `--claim` adds to `claim_files`):
+
+```toml
+test_command = "python3 -m unittest discover -s tests"
+claim_files = ["README.md"]
+exclude = ["fixtures/**", "*.snap"]  # paths skipped by the scan
+```
+
+Unknown keys are an error, not silently ignored — a typo'd key must
+not become a check that never ran — and the report names the config
+and its exclusions.
+
 ### 🧾 evidence_code_review — findings you can reproduce
 
 Every review finding must ship with a triggering input and observed
@@ -88,9 +101,9 @@ This repo holds itself to its own standard:
 
 - `python3 tools/lint_skills.py` validates every skill against the
   Muse skill format (metadata, structure, no placeholders, no secrets).
-- `python3 -m unittest discover -s tests` — 22 tests covering the
-  verifier (pass / fail / inconclusive / secret detection), the
-  linter, and the installer.
+- `python3 -m unittest discover -s tests` — 28 tests covering the
+  verifier (pass / fail / inconclusive / secret detection / diff
+  modes / `.nobluff.toml` config), the linter, and the installer.
 - A ready-to-paste CI workflow lives in [`docs/adding-ci.md`](docs/adding-ci.md) (GitHub only lets the repo owner add workflow files through the web UI).
 
 ## Eval results (honest ones)
