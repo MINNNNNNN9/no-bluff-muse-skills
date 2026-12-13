@@ -158,6 +158,85 @@ class TestDiffModes(unittest.TestCase):
             self.assertEqual(code, 2)
 
 
+class TestConfig(unittest.TestCase):
+    def write_config(self, root, body):
+        (root / ".nobluff.toml").write_text(body, encoding="utf-8")
+
+    def test_config_supplies_test_command_and_claim_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "feature.py").write_text("VALUE = 1\n", encoding="utf-8")
+            self.write_config(
+                root,
+                f'test_command = "{sys.executable} -m unittest '
+                f'discover -s tests"\nclaim_files = ["feature.py"]\n')
+            report = verify.verify(root, None, [])
+            self.assertEqual(report["verdict"], "VERIFIED")
+            self.assertIn("unittest", report["tests"]["command"])
+            self.assertTrue(report["config"]["path"].endswith(".nobluff.toml"))
+
+    def test_explicit_test_command_overrides_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            self.write_config(
+                root, f'test_command = "{sys.executable} -c '
+                      f'\\"raise SystemExit(1)\\""\n')
+            report = verify.verify(
+                root, [sys.executable, "-c", "pass"], [])
+            self.assertEqual(report["verdict"], "VERIFIED")
+
+    def test_config_claim_files_merge_with_cli_claims(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "a.py").write_text("A = 1\n", encoding="utf-8")
+            self.write_config(root, 'claim_files = ["a.py", "missing.py"]\n')
+            report = verify.verify(root, None, ["a.py"], run_tests=False)
+            names = [check["name"] for check in report["checks"]]
+            self.assertEqual(names.count("claimed file exists: a.py"), 1)
+            self.assertEqual(report["verdict"], "FAILED")  # missing.py
+
+    def test_exclude_skips_scan_only_for_matching_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            self.write_config(root, 'exclude = ["fixtures/**"]\n')
+            (root / "fixtures").mkdir()
+            (root / "fixtures" / "config.py").write_text(
+                'API_KEY = "sk-' + "a" * 40 + '"\n', encoding="utf-8")
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertFalse(report["scan"]["secrets"])
+            (root / "config.py").write_text(
+                'API_KEY = "sk-' + "b" * 40 + '"\n', encoding="utf-8")
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertTrue(report["scan"]["secrets"])
+
+    def test_invalid_config_errors_instead_of_being_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            self.write_config(root, 'test_comand = "make test"\n')  # typo
+            with self.assertRaises(verify.ConfigError):
+                verify.verify(root, None, [], run_tests=False)
+            self.assertEqual(verify.main([str(root), "--no-run"]), 2)
+            self.write_config(root, 'claim_files = "README.md"\n')
+            with self.assertRaises(verify.ConfigError):
+                verify.load_config(root)
+            self.write_config(root, "this is not toml =\n")
+            with self.assertRaises(verify.ConfigError):
+                verify.load_config(root)
+
+    def test_absent_config_and_simple_parser_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = verify.load_config(Path(tmp))
+            self.assertIsNone(config["path"])
+            self.assertEqual(config["claim_files"], [])
+        parsed = verify._parse_simple_toml(
+            '# comment\ntest_command = "make test"\n'
+            "exclude = [\n  'fixtures/**',\n  \"*.snap\",\n]\n")
+        self.assertEqual(parsed["test_command"], "make test")
+        self.assertEqual(parsed["exclude"], ["fixtures/**", "*.snap"])
+        with self.assertRaises(verify.ConfigError):
+            verify._parse_simple_toml("[tool.nobluff]\n")
+
+
 class TestRepoItself(unittest.TestCase):
     def test_all_skills_lint_clean(self):
         for folder in sorted((ROOT / "skills").iterdir()):

@@ -16,7 +16,7 @@ Exit codes: 0 = verified, 1 = failed checks, 2 = inconclusive
 Usage:
     python3 verify.py [path] [--test-command "..."] [--claim FILE ...]
                       [--no-run] [--json] [--timeout SECONDS]
-                      [--staged | --since REF]
+                      [--staged | --since REF] [--config FILE]
 
 Diff modes (what the secret/debug/TODO scan and git summary cover):
     default     unstaged changes plus untracked files (working tree)
@@ -24,16 +24,37 @@ Diff modes (what the secret/debug/TODO scan and git summary cover):
     --since REF committed changes on this branch since REF, i.e.
                 `git diff REF...HEAD` (merge-base semantics, like a PR
                 diff against origin/main); uncommitted changes excluded
+
+Config: if `<path>/.nobluff.toml` exists (or `--config` names a file),
+it supplies defaults that command-line flags override:
+
+    test_command = "python3 -m unittest discover -s tests"
+    claim_files = ["README.md"]
+    exclude = ["fixtures/**", "*.snap"]  # paths skipped by the scan
+
+Unknown keys and wrong types are errors, not silently ignored: a
+typo'd key must not turn into a check that never ran.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
+import fnmatch
 import json
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10: flat-format fallback below
+    tomllib = None
+
+CONFIG_NAME = ".nobluff.toml"
+CONFIG_KEYS = {"test_command", "claim_files", "exclude"}
 
 SECRET_PATTERNS = [
     (re.compile(r"AKIA[0-9A-Z]{16}"), "AWS access key id"),
@@ -98,6 +119,107 @@ def detect_test_command(root: Path) -> list[str] | None:
 
 class DiffError(Exception):
     """Raised when a requested diff mode cannot be computed."""
+
+
+class ConfigError(Exception):
+    """Raised when .nobluff.toml exists but cannot be trusted."""
+
+
+def _parse_simple_toml(text: str) -> dict:
+    """Parse the documented flat config format without tomllib (3.10).
+
+    Only `key = "string"` and `key = ["a", "b"]` (possibly spanning
+    lines) are supported; anything else is a ConfigError rather than
+    a guess.
+    """
+    data: dict = {}
+    pending = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if pending:
+            pending += " " + line
+            if "]" not in line:
+                continue
+            line, pending = pending, ""
+        elif not line or line.startswith("#"):
+            continue
+        elif "=" in line and line.split("=", 1)[1].strip().startswith("[") \
+                and "]" not in line:
+            pending = line
+            continue
+        key, sep, value = line.partition("=")
+        if not sep or not re.fullmatch(r"[A-Za-z0-9_-]+", key.strip()):
+            raise ConfigError(
+                f"unsupported config line (flat key = value only): {raw!r}")
+        try:
+            parsed = ast.literal_eval(value.strip())
+        except (ValueError, SyntaxError):
+            raise ConfigError(
+                f"unsupported config value for {key.strip()!r}: "
+                f"{value.strip()!r}") from None
+        data[key.strip()] = parsed
+    if pending:
+        raise ConfigError(f"unterminated list in config: {pending!r}")
+    return data
+
+
+def load_config(root: Path, config_path: str | Path | None = None) -> dict:
+    """Load .nobluff.toml defaults; absent file means empty defaults.
+
+    Returns {"path": str | None, "test_command": list[str] | None,
+    "claim_files": list[str], "exclude": list[str]}. Raises
+    ConfigError on unreadable/invalid config, unknown keys, or
+    wrong types — never silently ignores a config the user wrote.
+    """
+    path = Path(config_path) if config_path else root / CONFIG_NAME
+    if config_path and not path.is_file():
+        raise ConfigError(f"config file not found: {path}")
+    if not path.is_file():
+        return {"path": None, "test_command": None,
+                "claim_files": [], "exclude": []}
+    try:
+        if tomllib is not None:
+            with path.open("rb") as handle:
+                data = tomllib.load(handle)
+        else:
+            data = _parse_simple_toml(path.read_text(encoding="utf-8"))
+    except ConfigError:
+        raise
+    except Exception as error:  # TOMLDecodeError, OSError, UnicodeDecodeError
+        raise ConfigError(f"cannot parse {path}: {error}") from None
+    unknown = sorted(set(data) - CONFIG_KEYS)
+    if unknown:
+        raise ConfigError(
+            f"unknown key(s) in {path}: {', '.join(unknown)} "
+            f"(known: {', '.join(sorted(CONFIG_KEYS))})")
+    test_command = data.get("test_command")
+    if test_command is not None:
+        if not isinstance(test_command, str) or not test_command.strip():
+            raise ConfigError("test_command must be a non-empty string")
+        try:
+            test_command = shlex.split(test_command)
+        except ValueError as error:
+            raise ConfigError(f"test_command does not parse: {error}") from None
+    lists: dict[str, list[str]] = {}
+    for key in ("claim_files", "exclude"):
+        value = data.get(key, [])
+        if not isinstance(value, list) or not all(
+                isinstance(item, str) and item.strip() for item in value):
+            raise ConfigError(f"{key} must be a list of non-empty strings")
+        lists[key] = value
+    return {"path": str(path), "test_command": test_command,
+            "claim_files": lists["claim_files"], "exclude": lists["exclude"]}
+
+
+def _is_excluded(path: str, patterns: list[str]) -> bool:
+    for pattern in patterns:
+        if fnmatch.fnmatch(path, pattern):
+            return True
+        prefix = pattern.rstrip("/")
+        if "*" not in prefix and "?" not in prefix and (
+                path == prefix or path.startswith(prefix + "/")):
+            return True
+    return False
 
 
 def _require_git_repo(root: Path) -> None:
@@ -185,9 +307,12 @@ def diff_summary(root: Path, staged: bool = False,
     }
 
 
-def scan_added_lines(added_lines: list[tuple[str, str]]) -> dict:
+def scan_added_lines(added_lines: list[tuple[str, str]],
+                     exclude_patterns: list[str] | None = None) -> dict:
     secrets, debug, todos = [], [], []
     for path, line in added_lines:
+        if exclude_patterns and _is_excluded(path, exclude_patterns):
+            continue
         for pattern, label in SECRET_PATTERNS:
             if pattern.search(line):
                 secrets.append({"file": path, "finding": label})
@@ -216,7 +341,12 @@ def scan_added_lines(added_lines: list[tuple[str, str]]) -> dict:
 
 def verify(root: Path, test_command: list[str] | None, claims: list[str],
            run_tests: bool = True, timeout: int = 600,
-           staged: bool = False, since: str | None = None) -> dict:
+           staged: bool = False, since: str | None = None,
+           config_path: str | Path | None = None) -> dict:
+    config = load_config(root, config_path)
+    # Config supplies defaults; explicit arguments win. Claims merge
+    # (config first, de-duplicated) so --claim adds to, not replaces.
+    claims = list(dict.fromkeys([*config["claim_files"], *claims]))
     checks: list[dict] = []
 
     for claim in claims:
@@ -228,7 +358,7 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
         })
 
     diff = diff_summary(root, staged=staged, since=since)
-    scan = scan_added_lines(diff["added_lines"])
+    scan = scan_added_lines(diff["added_lines"], config["exclude"])
     if scan["secrets"]:
         checks.append({"name": "no secrets in added lines", "status": "fail",
                        "detail": "; ".join(f"{s['file']}: {s['finding']}"
@@ -245,7 +375,8 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
 
     test_result = None
     if run_tests:
-        command = test_command or detect_test_command(root)
+        command = test_command or config["test_command"] \
+            or detect_test_command(root)
         if command is None:
             checks.append({"name": "test suite", "status": "inconclusive",
                            "detail": "no test command detected; pass --test-command"})
@@ -294,6 +425,7 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
         },
         "scan": scan,
         "tests": test_result,
+        "config": {"path": config["path"], "exclude": config["exclude"]},
     }
 
 
@@ -304,7 +436,13 @@ def render_markdown(report: dict) -> str:
         detail = f" — {check['detail']}" if check["detail"] else ""
         lines.append(f"- {icon[check['status']]} {check['name']}{detail}")
     diff = report["diff"]
-    lines += ["", f"Diff mode: {diff.get('mode', 'worktree')}", "",
+    lines += ["", f"Diff mode: {diff.get('mode', 'worktree')}"]
+    config = report.get("config") or {}
+    if config.get("path"):
+        lines.append(f"Config: {config['path']}"
+                     + (f" (scan excludes: {', '.join(config['exclude'])})"
+                        if config.get("exclude") else ""))
+    lines += ["",
               f"Changed: {len(diff['changed_files'])} file(s), "
                   f"untracked: {len(diff['untracked_files'])} file(s)"
                   + (f" ({diff['shortstat']})" if diff["shortstat"] else "")]
@@ -331,18 +469,25 @@ def main(argv: list[str] | None = None) -> int:
                       help="scan only staged changes (git diff --cached)")
     mode.add_argument("--since", metavar="REF",
                       help="scan committed changes since REF (git diff REF...HEAD)")
+    parser.add_argument("--config", metavar="FILE",
+                        help="config file (default: <path>/.nobluff.toml if present)")
     args = parser.parse_args(argv)
 
     root = Path(args.path).resolve()
     if not root.is_dir():
         print(f"not a directory: {root}", file=sys.stderr)
         return 2
-    command = args.test_command.split() if args.test_command else None
+    try:
+        command = shlex.split(args.test_command) if args.test_command else None
+    except ValueError as error:
+        print(f"error: --test-command does not parse: {error}", file=sys.stderr)
+        return 2
     try:
         report = verify(root, command, args.claim,
                         run_tests=not args.no_run, timeout=args.timeout,
-                        staged=args.staged, since=args.since)
-    except DiffError as error:
+                        staged=args.staged, since=args.since,
+                        config_path=args.config)
+    except (DiffError, ConfigError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2, ensure_ascii=False) if args.json
