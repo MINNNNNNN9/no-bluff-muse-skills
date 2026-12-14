@@ -102,6 +102,7 @@ checker verdict、明說未驗證範圍。拿這份數據宣稱 benchmark 勝利
 ## 範例與文件
 
 - [`examples/before-after.md`](examples/before-after.md) — 同一個任務，有無 NoBluff 的報告差異
+- [`examples/pre-commit`](examples/pre-commit) — 每次 commit 前跑 `verify.py --staged` 的 git hook：`FAILED` 擋下、`INCONCLUSIVE` 警告（`NOBLUFF_STRICT=1` 時也擋）、找不到 checker 直接擋下而不是默默跳過。複製到 `.git/hooks/pre-commit` 並 `chmod +x`；`verify.py` 不在預設路徑時設 `NOBLUFF_VERIFY`。
 - [`ROADMAP.md`](ROADMAP.md) — v0.2 之後的逐步規劃
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — 貢獻方式
 

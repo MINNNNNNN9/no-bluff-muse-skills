@@ -24,7 +24,7 @@ behaviour, not just agent wording.
       checker works mid-review, not only on a dirty tree
 - [x] `verify.py`: `.nobluff.toml` config for test command, claim
       files, and scan exclusions
-- [ ] `verify.py`: pre-commit hook example
+- [x] `verify.py`: pre-commit hook example
 - [ ] proof_of_work: claim checklist template in `references/`
 - [ ] evidence_code_review: pull-request mode (fetch diff, review,
       post findings only with user approval)

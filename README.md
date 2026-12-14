@@ -101,9 +101,10 @@ This repo holds itself to its own standard:
 
 - `python3 tools/lint_skills.py` validates every skill against the
   Muse skill format (metadata, structure, no placeholders, no secrets).
-- `python3 -m unittest discover -s tests` — 28 tests covering the
+- `python3 -m unittest discover -s tests` — 34 tests covering the
   verifier (pass / fail / inconclusive / secret detection / diff
-  modes / `.nobluff.toml` config), the linter, and the installer.
+  modes / `.nobluff.toml` config), the pre-commit hook example, the
+  linter, and the installer.
 - A ready-to-paste CI workflow lives in [`docs/adding-ci.md`](docs/adding-ci.md) (GitHub only lets the repo owner add workflow files through the web UI).
 
 ## Eval results (honest ones)
@@ -133,6 +134,12 @@ verification, long multi-step tasks, weaker models). Full reports:
 
 - [`examples/before-after.md`](examples/before-after.md) — the same
   task reported with and without NoBluff.
+- [`examples/pre-commit`](examples/pre-commit) — git hook that runs
+  `verify.py --staged` before every commit: `FAILED` blocks,
+  `INCONCLUSIVE` warns (or blocks with `NOBLUFF_STRICT=1`), and a
+  missing checker blocks instead of silently skipping. Copy it to
+  `.git/hooks/pre-commit`, `chmod +x` it, and set `NOBLUFF_VERIFY`
+  if `verify.py` lives elsewhere.
 - [`skills/proof_of_work/references/checklists.md`](skills/proof_of_work/references/checklists.md)
   — verification checklists per change type.
 - [`skills/evidence_code_review/references/severity-guide.md`](skills/evidence_code_review/references/severity-guide.md)

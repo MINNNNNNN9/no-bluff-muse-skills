@@ -1,0 +1,59 @@
+#!/bin/sh
+# NoBluff pre-commit hook example.
+#
+# Runs the proof_of_work checker against the staged changes
+# (`verify.py --staged`) before every commit, so "done" has to survive
+# the same evidence bar at commit time that it does in the chat.
+#
+# Install (from your project root):
+#   cp examples/pre-commit .git/hooks/pre-commit
+#   chmod +x .git/hooks/pre-commit
+#
+# If verify.py does not live at the default path below, point
+# NOBLUFF_VERIFY at it (absolute path recommended when the hook is
+# copied into another project):
+#   NOBLUFF_VERIFY=/path/to/skills/proof_of_work/scripts/verify.py
+#
+# Exit-code policy (verify.py: 0 verified, 1 failed, 2 inconclusive):
+#   0  commit proceeds
+#   1  commit is blocked; fix the named check
+#   2  commit proceeds with a warning, unless NOBLUFF_STRICT=1,
+#      in which case inconclusive blocks too. Inconclusive means
+#      nothing could be checked (e.g. no test command found) — it is
+#      never silently treated as verified.
+# A missing verify.py also blocks: a check that never ran must not
+# look like a check that passed.
+
+VERIFY="${NOBLUFF_VERIFY:-skills/proof_of_work/scripts/verify.py}"
+
+if [ ! -f "$VERIFY" ]; then
+    echo "no-bluff: verify.py not found at '$VERIFY'." >&2
+    echo "no-bluff: set NOBLUFF_VERIFY to its path; refusing to skip the check." >&2
+    exit 1
+fi
+
+python3 "$VERIFY" --staged .
+status=$?
+
+case "$status" in
+    0)
+        exit 0
+        ;;
+    1)
+        echo "no-bluff: verification FAILED; commit blocked." >&2
+        exit 1
+        ;;
+    2)
+        if [ "${NOBLUFF_STRICT:-0}" = "1" ]; then
+            echo "no-bluff: verification INCONCLUSIVE and NOBLUFF_STRICT=1; commit blocked." >&2
+            exit 1
+        fi
+        echo "no-bluff: verification INCONCLUSIVE; nothing was checked." >&2
+        echo "no-bluff: set NOBLUFF_STRICT=1 to block on inconclusive too." >&2
+        exit 0
+        ;;
+    *)
+        echo "no-bluff: verify.py exited with unexpected code $status; commit blocked." >&2
+        exit 1
+        ;;
+esac
