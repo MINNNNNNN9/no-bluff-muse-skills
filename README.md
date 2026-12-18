@@ -63,7 +63,9 @@ Every review finding must ship with a triggering input and observed
 output, or be downgraded to a question. Findings are ranked by user
 consequence (data loss → security → crashes → wrong results → style),
 each with file/line and a fix direction, and the review ends with an
-explicit verdict plus what was *not* reviewed.
+explicit verdict plus what was *not* reviewed. Pull-request mode
+pins the head SHA, drafts the review locally, and posts nothing
+until the user approves the exact text for that specific PR.
 
 ### 🧭 root_cause_debugging — hypotheses, not vibes
 
@@ -101,11 +103,11 @@ This repo holds itself to its own standard:
 
 - `python3 tools/lint_skills.py` validates every skill against the
   Muse skill format (metadata, structure, no placeholders, no secrets).
-- `python3 -m unittest discover -s tests` — 46 tests covering the
+- `python3 -m unittest discover -s tests` — 49 tests covering the
   verifier (pass / fail / inconclusive / secret detection / diff
   modes / `.nobluff.toml` config), the pre-commit hook example, the
-  claim checklist and investigation log templates, the linter, and
-  the installer.
+  claim checklist, investigation log, and pull-request mode
+  references, the linter, and the installer.
 - A ready-to-paste CI workflow lives in [`docs/adding-ci.md`](docs/adding-ci.md) (GitHub only lets the repo owner add workflow files through the web UI).
 
 ## Eval results (honest ones)
@@ -145,6 +147,8 @@ verification, long multi-step tasks, weaker models). Full reports:
   — verification checklists per change type.
 - [`skills/evidence_code_review/references/severity-guide.md`](skills/evidence_code_review/references/severity-guide.md)
   — how findings are ranked.
+- [`skills/evidence_code_review/references/pull-request-mode.md`](skills/evidence_code_review/references/pull-request-mode.md)
+  — reviewing a PR without posting anything unapproved.
 - [`skills/root_cause_debugging/references/bisection-playbook.md`](skills/root_cause_debugging/references/bisection-playbook.md)
   — bisecting history, input, and code paths.
 

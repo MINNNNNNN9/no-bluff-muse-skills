@@ -26,7 +26,7 @@ behaviour, not just agent wording.
       files, and scan exclusions
 - [x] `verify.py`: pre-commit hook example
 - [x] proof_of_work: claim checklist template in `references/`
-- [ ] evidence_code_review: pull-request mode (fetch diff, review,
+- [x] evidence_code_review: pull-request mode (fetch diff, review,
       post findings only with user approval)
 - [x] root_cause_debugging: investigation log template
 

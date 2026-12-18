@@ -18,7 +18,7 @@
 
 ## Rank by consequence
 
-- Order findings by what breaks for the user, starting with data loss, security exposure, and crashes, then wrong results, then performance, then style.
+- Order findings by what breaks for the user, starting with data loss, security exposure, and crashes, then wrong results, then performance, then style (see `references/severity-guide.md`).
 
 - Give each finding a file and line reference, the triggering condition, and the smallest fix direction. A finding without a location is an opinion.
 
@@ -33,6 +33,20 @@
 - Check concurrency and ordering assumptions wherever shared state, callbacks, or retries appear. Ask what happens when the same operation runs twice.
 
 - Check resource cleanup on the failure path, including file handles, connections, locks, and temporary files.
+
+## Pull-request mode
+
+- When the change is a pull request, follow
+  `references/pull-request-mode.md`: pin the head commit SHA,
+  fetch the diff for that SHA, review it under the same evidence
+  rules, and draft the full review text locally first.
+
+- Post nothing to the pull request until the user has seen the
+  exact draft and approved posting it to that specific PR.
+  Approval to review is not approval to post. If the head SHA
+  moved since the review, re-check every finding against the new
+  head before posting, and never approve or merge as a side
+  effect of reviewing.
 
 ## Close with a verdict
 
