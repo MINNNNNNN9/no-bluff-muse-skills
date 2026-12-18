@@ -158,6 +158,80 @@ class TestDiffModes(unittest.TestCase):
             self.assertEqual(code, 2)
 
 
+class TestSecretScanCoverage(unittest.TestCase):
+    """Regression tests for the 2026-12-17 deep-review blocker: five
+    ways a secret used to slip past the default scan as VERIFIED."""
+
+    SECRET = 'API_KEY = "sk-' + "a" * 40 + '"\n'
+
+    def test_secret_in_untracked_directory_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "newdir").mkdir()
+            (root / "newdir" / "config.py").write_text(
+                self.SECRET, encoding="utf-8")
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertEqual(report["verdict"], "FAILED")
+            self.assertIn("newdir/config.py",
+                          [s["file"] for s in report["scan"]["secrets"]])
+
+    def test_secret_in_non_ascii_filename_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "設定.py").write_text(self.SECRET, encoding="utf-8")
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertEqual(report["verdict"], "FAILED")
+            self.assertIn("設定.py",
+                          [s["file"] for s in report["scan"]["secrets"]])
+
+    def test_staged_only_secret_fails_in_default_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "config.py").write_text(self.SECRET, encoding="utf-8")
+            subprocess.run(["git", "add", "config.py"], cwd=root,
+                           check=True, capture_output=True)
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertEqual(report["verdict"], "FAILED")
+            self.assertTrue(report["scan"]["secrets"])
+
+    def test_secret_in_large_untracked_file_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "big.py").write_text(
+                "#" + "x" * 600_000 + "\n" + self.SECRET, encoding="utf-8")
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertEqual(report["verdict"], "FAILED")
+            self.assertTrue(report["scan"]["secrets"])
+
+    def test_non_git_repo_is_inconclusive_not_verified(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config.py").write_text(self.SECRET, encoding="utf-8")
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertEqual(report["verdict"], "INCONCLUSIVE")
+            self.assertEqual(report["exit_code"], 2)
+            self.assertTrue(report["diff"]["scan_incomplete"])
+            secret_check = next(
+                c for c in report["checks"]
+                if c["name"] == "no secrets in added lines")
+            self.assertEqual(secret_check["status"], "inconclusive")
+
+    def test_secret_in_tracked_non_ascii_file_is_attributed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            target = root / "設定.py"
+            target.write_text("VALUE = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True,
+                           capture_output=True)
+            subprocess.run(["git", "commit", "-qm", "add"], cwd=root,
+                           check=True, capture_output=True)
+            target.write_text(self.SECRET, encoding="utf-8")
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertEqual(report["verdict"], "FAILED")
+            self.assertIn("設定.py",
+                          [s["file"] for s in report["scan"]["secrets"]])
+
+
 class TestConfig(unittest.TestCase):
     def write_config(self, root, body):
         (root / ".nobluff.toml").write_text(body, encoding="utf-8")

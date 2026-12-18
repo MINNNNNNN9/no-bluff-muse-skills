@@ -19,7 +19,10 @@ Usage:
                       [--staged | --since REF] [--config FILE]
 
 Diff modes (what the secret/debug/TODO scan and git summary cover):
-    default     unstaged changes plus untracked files (working tree)
+    default     staged and unstaged changes plus untracked files
+                (working tree); outside a git repository the scan
+                cannot run and the verdict is inconclusive, never
+                verified
     --staged    only staged changes (git diff --cached); use before commit
     --since REF committed changes on this branch since REF, i.e.
                 `git diff REF...HEAD` (merge-base semantics, like a PR
@@ -84,7 +87,10 @@ def run(cmd: list[str], cwd: Path, timeout: int = 60) -> subprocess.CompletedPro
 
 def git(root: Path, *args: str) -> str:
     try:
-        result = run(["git", *args], root, timeout=30)
+        # quotepath=false keeps non-ASCII paths readable (and matchable
+        # to files on disk) instead of C-style octal escapes.
+        result = run(["git", "-c", "core.quotepath=false", *args],
+                     root, timeout=30)
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return ""
     return result.stdout if result.returncode == 0 else ""
@@ -222,19 +228,39 @@ def _is_excluded(path: str, patterns: list[str]) -> bool:
     return False
 
 
+def _is_git_repo(root: Path) -> bool:
+    try:
+        result = run(["git", "rev-parse", "--git-dir"], root, timeout=30)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
 def _require_git_repo(root: Path) -> None:
-    result = run(["git", "rev-parse", "--git-dir"], root, timeout=30)
-    if result.returncode != 0:
+    if not _is_git_repo(root):
         raise DiffError(f"not a git repository: {root}")
+
+
+def _git_names(root: Path, *args: str) -> list[str]:
+    """Filenames from a git command, NUL-separated so spaces and
+    non-ASCII names survive verbatim."""
+    return [name for name in git(root, *args, "-z").split("\0") if name]
 
 
 def _added_lines(diff_text: str) -> list[tuple[str, str]]:
     added: list[tuple[str, str]] = []
     current_file = ""
+    in_hunk = False
     for line in diff_text.splitlines():
-        if line.startswith("+++ b/"):
-            current_file = line[6:]
-        elif line.startswith("+") and not line.startswith("+++"):
+        if line.startswith("diff --git "):
+            current_file, in_hunk = "", False
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif not in_hunk and line.startswith("+++ b/"):
+            # git appends a tab after paths containing spaces.
+            current_file = line[6:].rstrip("\t")
+        elif in_hunk and line.startswith("+"):
+            # Inside a hunk every '+' line is content, even "+++...".
             added.append((current_file, line[1:]))
     return added
 
@@ -243,10 +269,12 @@ def diff_summary(root: Path, staged: bool = False,
                  since: str | None = None) -> dict:
     """Summarise the selected diff.
 
-    Default: unstaged changes + untracked files. ``staged``: index only
-    (``git diff --cached``). ``since``: committed branch changes,
-    ``git diff <ref>...HEAD``. Raises DiffError for a non-repo (staged /
-    since modes) or an unresolvable ref.
+    Default: staged + unstaged changes + untracked files. ``staged``:
+    index only (``git diff --cached``). ``since``: committed branch
+    changes, ``git diff <ref>...HEAD``. Raises DiffError for a non-repo
+    (staged / since modes) or an unresolvable ref. In default mode a
+    non-repo is reported via ``scan_incomplete`` instead, so the
+    verdict degrades to inconclusive rather than verified.
     """
     if staged or since:
         _require_git_repo(root)
@@ -256,54 +284,84 @@ def diff_summary(root: Path, staged: bool = False,
         if probe.returncode != 0:
             raise DiffError(f"invalid git ref for --since: {since!r}")
         range_spec = f"{since}...HEAD"
-        changed = [line for line in
-                   git(root, "diff", "--name-only", range_spec).splitlines()
-                   if line.strip()]
         return {
             "mode": f"since {since}",
-            "changed_files": changed,
+            "changed_files": _git_names(
+                root, "diff", "--name-only", range_spec),
             "untracked_files": [],
             "shortstat": git(root, "diff", "--shortstat", range_spec).strip(),
             "added_lines": _added_lines(
                 git(root, "diff", "--unified=0", range_spec)),
+            "scan_incomplete": [],
         }
     if staged:
-        changed = [line for line in
-                   git(root, "diff", "--cached", "--name-only").splitlines()
-                   if line.strip()]
         return {
             "mode": "staged",
-            "changed_files": changed,
+            "changed_files": _git_names(
+                root, "diff", "--cached", "--name-only"),
             "untracked_files": [],
             "shortstat": git(root, "diff", "--cached", "--shortstat").strip(),
             "added_lines": _added_lines(
                 git(root, "diff", "--cached", "--unified=0")),
+            "scan_incomplete": [],
         }
-    status = git(root, "status", "--porcelain")
+    if not _is_git_repo(root):
+        return {
+            "mode": "worktree",
+            "changed_files": [],
+            "untracked_files": [],
+            "shortstat": "",
+            "added_lines": [],
+            "scan_incomplete": [
+                f"not a git repository: {root}; "
+                "secret/debug/TODO scan did not run"],
+        }
+    # -uall lists untracked files individually instead of collapsing
+    # a new directory to "newdir/"; -z keeps non-ASCII and spaced
+    # names verbatim instead of quoted octal escapes.
+    status = git(root, "status", "--porcelain", "-uall", "-z")
     changed, untracked = [], []
-    for line in status.splitlines():
-        if not line.strip():
+    fields = status.split("\0")
+    index = 0
+    while index < len(fields):
+        entry = fields[index]
+        index += 1
+        if len(entry) < 4:
             continue
-        code, path = line[:2], line[3:].strip()
+        code, path = entry[:2], entry[3:]
+        if "R" in code or "C" in code:
+            index += 1  # next NUL field is the original path
         (untracked if code == "??" else changed).append(path)
-    stat = git(root, "diff", "--shortstat").strip()
+    # Default mode covers the index too: a staged secret must not
+    # become invisible just because it was `git add`ed.
     added_lines = _added_lines(git(root, "diff", "--unified=0"))
+    added_lines += _added_lines(
+        git(root, "diff", "--cached", "--unified=0"))
+    scan_incomplete: list[str] = []
     # Untracked files are invisible to git diff; scan them whole so a
     # brand-new file cannot smuggle in a secret or a debug print.
+    # No size cap: a cap is a silent blind spot, so stream line by
+    # line and report anything unreadable as incomplete coverage.
     for path in untracked:
         target = root / path
-        if target.is_file() and target.stat().st_size < 512_000:
-            try:
-                for line in target.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    added_lines.append((path, line))
-            except OSError:
-                pass
+        if not target.is_file():
+            scan_incomplete.append(
+                f"untracked path is not a readable file: {path}")
+            continue
+        try:
+            with target.open(encoding="utf-8", errors="ignore") as handle:
+                for line in handle:
+                    added_lines.append((path, line.rstrip("\n")))
+        except OSError as error:
+            scan_incomplete.append(
+                f"could not read untracked file {path}: {error}")
     return {
         "mode": "worktree",
         "changed_files": changed,
         "untracked_files": untracked,
-        "shortstat": stat,
+        "shortstat": git(root, "diff", "--shortstat").strip(),
         "added_lines": added_lines,
+        "scan_incomplete": scan_incomplete,
     }
 
 
@@ -363,6 +421,13 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
         checks.append({"name": "no secrets in added lines", "status": "fail",
                        "detail": "; ".join(f"{s['file']}: {s['finding']}"
                                            for s in scan["secrets"])})
+    elif diff["scan_incomplete"]:
+        # "No secrets found" means nothing if part of the tree was
+        # never scanned; say so instead of passing.
+        checks.append({"name": "no secrets in added lines",
+                       "status": "inconclusive",
+                       "detail": "scan incomplete: "
+                                 + "; ".join(diff["scan_incomplete"])})
     else:
         checks.append({"name": "no secrets in added lines", "status": "pass", "detail": ""})
     if scan["debug_leftovers"]:
@@ -422,6 +487,7 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
             "changed_files": diff["changed_files"],
             "untracked_files": diff["untracked_files"],
             "shortstat": diff["shortstat"],
+            "scan_incomplete": diff["scan_incomplete"],
         },
         "scan": scan,
         "tests": test_result,

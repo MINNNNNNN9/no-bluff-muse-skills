@@ -101,7 +101,7 @@ This repo holds itself to its own standard:
 
 - `python3 tools/lint_skills.py` validates every skill against the
   Muse skill format (metadata, structure, no placeholders, no secrets).
-- `python3 -m unittest discover -s tests` — 37 tests covering the
+- `python3 -m unittest discover -s tests` — 43 tests covering the
   verifier (pass / fail / inconclusive / secret detection / diff
   modes / `.nobluff.toml` config), the pre-commit hook example, the
   claim checklist template, the linter, and the installer.
