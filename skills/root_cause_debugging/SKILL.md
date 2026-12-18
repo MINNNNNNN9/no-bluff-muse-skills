@@ -1,5 +1,10 @@
 # Root Cause Debugging
 
+For anything not obvious in the first few minutes, copy
+`references/investigation-log.md` into the task notes and fill it in
+as you go; when narrowing down, follow
+`references/bisection-playbook.md`.
+
 ## Make the failure happen on demand
 
 - Reduce the problem to the smallest reproduction you can run repeatedly before you change any code. Record the exact input, environment, and observed output.

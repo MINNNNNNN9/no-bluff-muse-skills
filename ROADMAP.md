@@ -28,7 +28,7 @@ behaviour, not just agent wording.
 - [x] proof_of_work: claim checklist template in `references/`
 - [ ] evidence_code_review: pull-request mode (fetch diff, review,
       post findings only with user approval)
-- [ ] root_cause_debugging: investigation log template
+- [x] root_cause_debugging: investigation log template
 
 ## v0.3 — widen the net
 
