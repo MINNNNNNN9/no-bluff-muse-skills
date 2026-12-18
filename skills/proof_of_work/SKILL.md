@@ -8,6 +8,8 @@
 
 - Treat your own summary as a claim to be checked, never as evidence. Evidence is a command output, a test result, a diff, or a file read back from disk.
 
+- For anything bigger than a one-line fix, copy `references/claim-checklist.md` into the task notes before editing and fill it in as you go; a line you cannot fill in moves to its "Unverified" section instead of being deleted.
+
 ## Reproduce first, then fix
 
 - Reproduce the reported problem before you fix it when the task is a bug. Save the failing output so the same check can show the change afterwards.

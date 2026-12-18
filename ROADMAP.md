@@ -25,7 +25,7 @@ behaviour, not just agent wording.
 - [x] `verify.py`: `.nobluff.toml` config for test command, claim
       files, and scan exclusions
 - [x] `verify.py`: pre-commit hook example
-- [ ] proof_of_work: claim checklist template in `references/`
+- [x] proof_of_work: claim checklist template in `references/`
 - [ ] evidence_code_review: pull-request mode (fetch diff, review,
       post findings only with user approval)
 - [ ] root_cause_debugging: investigation log template
