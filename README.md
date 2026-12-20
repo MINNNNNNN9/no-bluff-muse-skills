@@ -38,7 +38,7 @@ Changed: 2 file(s), untracked: 1 file(s)
 ```
 
 The checker detects the test command (npm / cargo / go / unittest /
-pytest / make), runs it, summarises the git diff, scans added lines
+pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make), runs it, summarises the git diff, scans added lines
 for secrets, debug leftovers, and new TODOs, and verifies claimed
 files exist. Exit codes: `0` verified, `1` failed, `2` inconclusive —
 and the skill forbids reporting "done" on anything but `VERIFIED`
@@ -103,7 +103,7 @@ This repo holds itself to its own standard:
 
 - `python3 tools/lint_skills.py` validates every skill against the
   Muse skill format (metadata, structure, no placeholders, no secrets).
-- `python3 -m unittest discover -s tests` — 49 tests covering the
+- `python3 -m unittest discover -s tests` — 53 tests covering the
   verifier (pass / fail / inconclusive / secret detection / diff
   modes / `.nobluff.toml` config), the pre-commit hook example, the
   claim checklist, investigation log, and pull-request mode

@@ -96,15 +96,28 @@ def git(root: Path, *args: str) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
+def _json_scripts(path: Path) -> dict:
+    """The `scripts` mapping of a JSON manifest, or {} if unusable.
+
+    A malformed manifest (scripts as a string, test as a number, ...)
+    means "no detectable command", never a crash: detection failing
+    must stay distinguishable from tests failing.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return {}
+    scripts = data.get("scripts", {}) if isinstance(data, dict) else {}
+    return scripts if isinstance(scripts, dict) else {}
+
+
 def detect_test_command(root: Path) -> list[str] | None:
     """Best-effort detection, in the order a human would try."""
     package_json = root / "package.json"
     if package_json.exists():
-        try:
-            scripts = json.loads(package_json.read_text(encoding="utf-8")).get("scripts", {})
-        except (ValueError, OSError):
-            scripts = {}
-        if scripts.get("test") and "no test specified" not in scripts["test"]:
+        test_script = _json_scripts(package_json).get("test")
+        if isinstance(test_script, str) and test_script \
+                and "no test specified" not in test_script:
             return ["npm", "test", "--silent"]
     if (root / "Cargo.toml").exists():
         return ["cargo", "test", "--quiet"]
@@ -116,10 +129,38 @@ def detect_test_command(root: Path) -> list[str] | None:
         if (root / "tests").is_dir():
             return [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
         return [sys.executable, "-m", "pytest", "-q"]
+    # Java / Kotlin: Maven, then Gradle (wrapper preferred when present,
+    # since it pins the version the project actually builds with).
+    if (root / "pom.xml").exists():
+        return ["mvn", "-q", "test"]
+    if (root / "build.gradle").exists() or (root / "build.gradle.kts").exists():
+        gradle = "./gradlew" if (root / "gradlew").is_file() else "gradle"
+        return [gradle, "test"]
+    # Ruby: RSpec when the project shows it, else the Rakefile test task.
+    # A bare Gemfile proves nothing about how tests run, so no guess.
+    if (root / "Gemfile").exists():
+        if (root / ".rspec").exists() or (root / "spec").is_dir():
+            return ["bundle", "exec", "rspec"]
+        if (root / "Rakefile").exists():
+            return ["bundle", "exec", "rake", "test"]
+    # PHP: PHPUnit config wins; a composer `test` script is the fallback.
+    if (root / "phpunit.xml").exists() or (root / "phpunit.xml.dist").exists():
+        phpunit = "vendor/bin/phpunit" \
+            if (root / "vendor/bin/phpunit").exists() else "phpunit"
+        return [phpunit]
+    composer_json = root / "composer.json"
+    if composer_json.exists():
+        test_script = _json_scripts(composer_json).get("test")
+        if isinstance(test_script, str) and test_script:
+            return ["composer", "test"]
     makefile = root / "Makefile"
-    if makefile.exists() and re.search(r"^test\s*:", makefile.read_text(
-            encoding="utf-8", errors="ignore"), re.M):
-        return ["make", "test"]
+    if makefile.is_file():
+        try:
+            make_text = makefile.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            make_text = ""
+        if re.search(r"^test\s*:", make_text, re.M):
+            return ["make", "test"]
     return None
 
 

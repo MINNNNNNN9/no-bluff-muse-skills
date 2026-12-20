@@ -94,6 +94,61 @@ class TestVerify(unittest.TestCase):
             self.assertIn("unittest", command)
 
 
+class TestDetectTestCommand(unittest.TestCase):
+    def detect(self, files):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, body in files.items():
+                path = root / name
+                if body is None:
+                    path.mkdir(parents=True, exist_ok=True)
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(body, encoding="utf-8")
+            return verify.detect_test_command(root)
+
+    def test_maven_and_gradle(self):
+        self.assertEqual(self.detect({"pom.xml": "<project/>"}),
+                         ["mvn", "-q", "test"])
+        self.assertEqual(self.detect({"build.gradle.kts": ""}),
+                         ["gradle", "test"])
+        self.assertEqual(
+            self.detect({"build.gradle": "", "gradlew": "#!/bin/sh\n"}),
+            ["./gradlew", "test"])
+
+    def test_ruby_rspec_vs_rake(self):
+        self.assertEqual(
+            self.detect({"Gemfile": "", "spec": None}),
+            ["bundle", "exec", "rspec"])
+        self.assertEqual(
+            self.detect({"Gemfile": "", "Rakefile": "task :test\n"}),
+            ["bundle", "exec", "rake", "test"])
+        # A bare Gemfile does not prove how tests run: no guess.
+        self.assertIsNone(self.detect({"Gemfile": ""}))
+
+    def test_php_phpunit_vs_composer(self):
+        self.assertEqual(self.detect({"phpunit.xml.dist": "<phpunit/>"}),
+                         ["phpunit"])
+        self.assertEqual(
+            self.detect({"phpunit.xml": "<phpunit/>",
+                         "vendor/bin/phpunit": "#!/usr/bin/env php\n"}),
+            ["vendor/bin/phpunit"])
+        self.assertEqual(
+            self.detect({"composer.json": '{"scripts": {"test": "phpunit"}}'}),
+            ["composer", "test"])
+
+    def test_malformed_manifests_do_not_crash(self):
+        # Deep-review finding: these used to raise AttributeError /
+        # TypeError / IsADirectoryError instead of "no command found".
+        self.assertIsNone(self.detect(
+            {"package.json": '{"scripts": "npm test"}'}))
+        self.assertIsNone(self.detect(
+            {"package.json": '{"scripts": {"test": 42}}'}))
+        self.assertIsNone(self.detect({"Makefile": None}))
+        self.assertIsNone(self.detect(
+            {"composer.json": '{"scripts": {"test": ["phpunit"]}}'}))
+
+
 class TestDiffModes(unittest.TestCase):
     def git(self, root, *args):
         subprocess.run(["git", *args], cwd=root, check=True,

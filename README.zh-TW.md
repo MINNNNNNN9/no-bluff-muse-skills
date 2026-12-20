@@ -22,7 +22,7 @@ python3 skills/proof_of_work/scripts/verify.py /path/to/project --claim new_file
 ```
 
 檢查器會自動偵測並執行測試指令（npm / cargo / go / unittest /
-pytest / make）、摘要 git diff、掃描新增行裡的密鑰、debug 殘留與
+pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make）、摘要 git diff、掃描新增行裡的密鑰、debug 殘留與
 新的 TODO，並確認宣稱建立的檔案真的存在。結束碼：`0` 已驗證、
 `1` 失敗、`2` 無法判定。不是 `VERIFIED` 就不准說完成，
 除非明說哪裡沒查到。
