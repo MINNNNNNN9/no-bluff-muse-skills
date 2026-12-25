@@ -1,6 +1,6 @@
 # NoBluff — skills that stop Muse from bluffing
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [繁體中文](README.zh-TW.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [繁體中文](README.zh-TW.md) [Español](README.es.md)
 
 **Your agent said "done". Was it?**
 
