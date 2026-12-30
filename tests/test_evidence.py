@@ -92,3 +92,18 @@ class Evidence(unittest.TestCase):
         r = experiment("mutate", "app.py")
         self.assertEqual(json.loads(r.stdout)["score"], 1)
         self.assertEqual(target.read_text(), "ok = 2 == 2\n")
+
+    def test_npm(self):
+        def review():
+            return subprocess.run([sys.executable, str(SCRIPT.with_name("dependencies.py")),
+                                   "--base", "HEAD"], cwd=self.root, text=True, capture_output=True)
+        manifest = {"dependencies": {"demo": "1.0"}, "scripts": {"postinstall": "echo hello"}}
+        (self.root / "package.json").write_text(json.dumps(manifest))
+        self.assertEqual(review().returncode, 1)
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": {"": manifest}}))
+        r = review()
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(json.loads(r.stdout)["install_hooks"], ["postinstall"])
+        self.git("add", ".")
+        self.git("commit", "-qm", "manifest")
+        self.assertEqual(review().returncode, 0)
