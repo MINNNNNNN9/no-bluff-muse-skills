@@ -107,6 +107,29 @@ class TestDetectTestCommand(unittest.TestCase):
                     path.write_text(body, encoding="utf-8")
             return verify.detect_test_command(root)
 
+    def test_pytest_markers_win_over_unittest_discovery(self):
+        for name, body in (
+            ("pytest.ini", "[pytest]\n"),
+            (".pytest.ini", ""),
+            ("pytest.toml", ""),
+            (".pytest.toml", ""),
+            ("pyproject.toml", "[tool.pytest.ini_options] # pytest\n"),
+            ("pyproject.toml", "[tool.pytest]\n"),
+            ("tox.ini", "[tox]\n[pytest]\n"),
+            ("setup.cfg", "[tool:pytest]\n"),
+            ("tests/conftest.py", ""),
+            ("conftest.py", ""),
+        ):
+            with self.subTest(name=name, body=body):
+                self.assertEqual(self.detect({"tests": None, name: body}),
+                                 [sys.executable, "-m", "pytest", "-q"])
+
+    def test_unrelated_config_keeps_unittest_discovery(self):
+        command = self.detect({"tests": None, "pyproject.toml": "[tool.black]\n",
+                               "tox.ini": "[tox]\n", "setup.cfg": "[metadata]\n"})
+        self.assertEqual(command, [sys.executable, "-m", "unittest",
+                                   "discover", "-s", "tests"])
+
     def test_maven_and_gradle(self):
         self.assertEqual(self.detect({"pom.xml": "<project/>"}),
                          ["mvn", "-q", "test"])

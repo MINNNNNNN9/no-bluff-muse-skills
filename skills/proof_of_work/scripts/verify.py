@@ -111,6 +111,27 @@ def _json_scripts(path: Path) -> dict:
     return scripts if isinstance(scripts, dict) else {}
 
 
+def _uses_pytest(root: Path) -> bool:
+    """Look for pytest-specific files or sections, even in mixed suites."""
+    if any((root / name).is_file() for name in (
+        "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml",
+        "conftest.py", "tests/conftest.py",
+    )):
+        return True
+    for name, section in (
+        ("pyproject.toml", r"tool\.pytest(?:\.ini_options)?"),
+        ("tox.ini", "pytest"),
+        ("setup.cfg", "tool:pytest"),
+    ):
+        try:
+            text = (root / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        if re.search(rf"^\s*\[{section}\]\s*(?:[#;].*)?$", text, re.M):
+            return True
+    return False
+
+
 def detect_test_command(root: Path) -> list[str] | None:
     """Best-effort detection, in the order a human would try."""
     package_json = root / "package.json"
@@ -123,11 +144,12 @@ def detect_test_command(root: Path) -> list[str] | None:
         return ["cargo", "test", "--quiet"]
     if (root / "go.mod").exists():
         return ["go", "test", "./..."]
-    if (root / "pyproject.toml").exists() or (root / "pytest.ini").exists() \
-            or (root / "tests").is_dir():
-        # Prefer unittest: it needs no third-party install to be truthful.
-        if (root / "tests").is_dir():
-            return [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+    # unittest discovery silently omits pytest's module-level test functions.
+    if _uses_pytest(root):
+        return [sys.executable, "-m", "pytest", "-q"]
+    if (root / "tests").is_dir():
+        return [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+    if (root / "pyproject.toml").is_file():
         return [sys.executable, "-m", "pytest", "-q"]
     # Java / Kotlin: Maven, then Gradle (wrapper preferred when present,
     # since it pins the version the project actually builds with).

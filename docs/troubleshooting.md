@@ -14,6 +14,16 @@ test_command = "make -C backend test"
 Then re-run the checker and confirm the report names your command.
 A green result from a command you did not expect is not evidence.
 
+## Python discovery misses tests
+
+For Python projects, the checker prefers pytest when it finds a pytest
+configuration file, a pytest section in pyproject.toml, tox.ini or
+setup.cfg, or conftest.py at the root or directly under tests/.
+Without these clues a tests/ directory selects unittest discovery,
+which skips free-standing pytest functions. For mixed suites without
+these markers, install pytest in the active environment and pin
+`test_command = "python3 -m pytest -q"` in `.nobluff.toml`.
+
 ## The secret scan flags a fixture
 
 Test fixtures with fake credentials are the usual false positive.
