@@ -46,6 +46,9 @@ import argparse
 import ast
 import fnmatch
 import json
+import hashlib
+import platform
+from datetime import datetime, timezone
 import os
 import tempfile
 import re
@@ -686,6 +689,51 @@ def render_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def fingerprint(root, output):
+    """Hash visible project inputs, including path names, modes and index."""
+    digest = hashlib.sha256()
+    tracked = set(_git_names(root, "ls-files", "--cached"))
+    untracked = set(_git_names(root, "ls-files", "--others", "--exclude-standard"))
+    digest.update(git(root, "ls-files", "--stage", "-z").encode())
+    for name in sorted(tracked | untracked):
+        path = root / name
+        if name not in tracked and (path == output or name == ".nobluff/handoff.md"
+                                    or "__pycache__" in path.parts):
+            continue
+        digest.update(os.fsencode(name) + b"\0")
+        if path.is_symlink():
+            data = os.fsencode(os.readlink(path))
+        elif not path.exists():
+            digest.update(b"missing\0")
+            continue
+        elif path.is_file():
+            data = path.read_bytes()
+        else:
+            raise DiffError(f"unsupported snapshot input: {name}")
+        digest.update(str(path.lstat().st_mode).encode() + b"\0")
+        digest.update(hashlib.sha256(data).digest())
+    return {"head": git(root, "rev-parse", "HEAD").strip(),
+            "sha256": digest.hexdigest(), "python": sys.version,
+            "platform": platform.platform()}
+
+
+def handoff(root, report):
+    target = root / ".nobluff/handoff.md"
+    if target.parent.is_symlink() or target.is_symlink():
+        raise DiffError("refusing symlinked handoff path")
+    target.parent.mkdir(exist_ok=True)
+    lines = ["# " + report["verdict"]]
+    for title, statuses in (("Verified checks", {"pass"}), ("Unverified", {"inconclusive", "warn"}),
+                            ("Known failures", {"fail"})):
+        lines.append("\n## " + title)
+        for c in report["checks"]:
+            if c["status"] in statuses:
+                lines.append(f"- {c['name']} {c['detail']}")
+    lines.extend(["\n## Next action", "Review the diff." if not report["exit_code"]
+                  else "Resolve missing evidence and failures, then rerun verification."])
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", nargs="?", default=".", help="project root")
@@ -707,7 +755,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="config file (default: <path>/.nobluff.toml if present)")
     parser.add_argument("--repeat", type=int, default=1, help="number of test runs")
     parser.add_argument("--scope", action="append", help="allowed change glob, repeatable")
+    evidence = parser.add_mutually_exclusive_group()
+    evidence.add_argument("--snapshot", type=Path, help="save new worktree evidence JSON")
+    evidence.add_argument("--check-snapshot", type=Path, help="check saved evidence freshness")
+    parser.add_argument("--handoff", action="store_true", help="write .nobluff/handoff.md")
     args = parser.parse_args(argv)
+    if (args.snapshot or args.check_snapshot) and (args.staged or args.since):
+        parser.error("snapshots require worktree mode")
     if args.repeat < 1:
         parser.error("--repeat must be positive")
 
@@ -721,12 +775,35 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: --test-command does not parse: {error}", file=sys.stderr)
         return 2
     try:
+        output = args.snapshot or args.check_snapshot
+        if output:
+            output = output.absolute()
+            before = fingerprint(root, output)
+            if args.check_snapshot:
+                saved = json.loads(output.read_text(encoding="utf-8"))
+                fresh = (isinstance(saved, dict) and saved.get("inputs") == before
+                         and saved.get("verdict") == "VERIFIED")
+                result = {"verdict": "CURRENT" if fresh else "STALE", "exit_code": 0 if fresh else 2}
+                sys.stdout.write((json.dumps(result) if args.json else result["verdict"]) + "\n")
+                return result["exit_code"]
         report = verify(root, command, args.claim,
                         run_tests=not args.no_run, timeout=args.timeout,
                         staged=args.staged, since=args.since,
                         config_path=args.config, nonempty_claims=args.claim_nonempty,
                         repeat=args.repeat, scope=args.scope)
-    except (DiffError, ConfigError, OSError, subprocess.CalledProcessError) as error:
+        if args.snapshot:
+            report["inputs"] = before
+            report["timestamp"] = datetime.now(timezone.utc).isoformat()
+            if before != fingerprint(root, output):
+                report["checks"].append({"name": "stable inputs", "status": "inconclusive",
+                                         "detail": "inputs changed during verification"})
+                if report["exit_code"] != 1:
+                    report.update(verdict="STALE", exit_code=2)
+            with output.open("x", encoding="utf-8") as f:
+                json.dump(report, f, indent=2)
+        if args.handoff:
+            handoff(root, report)
+    except (DiffError, ConfigError, OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2, ensure_ascii=False) if args.json

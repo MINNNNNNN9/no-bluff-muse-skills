@@ -60,3 +60,10 @@ class Evidence(unittest.TestCase):
         self.assertIn("flag", self.cli("--scope", "tests/**").stdout)
         self.assertEqual(self.cli("--scope", "tests/**").returncode, 2)
 
+    def test_snapshot(self):
+        r = self.cli("--snapshot", "proof.json", "--handoff")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.root / ".nobluff/handoff.md").exists())
+        self.assertEqual(self.cli("--check-snapshot", "proof.json").returncode, 0)
+        self.test.write_text("# changed")
+        self.assertIn("STALE", self.cli("--check-snapshot", "proof.json").stdout)
