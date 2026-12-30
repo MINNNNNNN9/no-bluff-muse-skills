@@ -650,6 +650,7 @@ def _verify(root, test_command, claims, run_tests, timeout, config_path,
         "exit_code": exit_code,
         "root": str(root),
         "checks": checks,
+        "claimed_files": claims,
         "diff": {
             "mode": diff["mode"],
             "changed_files": diff["changed_files"],
@@ -717,6 +718,41 @@ def fingerprint(root, output):
             "platform": platform.platform()}
 
 
+def output_digest(root: Path, name: str) -> str:
+    """Read only regular files inside the project, even for paths from saved JSON."""
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError(f"expected a regular file inside the project: {name}")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def stale_reasons(root: Path, saved: dict, inputs: dict) -> list[str]:
+    if not isinstance(saved, dict) or saved.get("verdict") != "VERIFIED":
+        return ["snapshot has no verified result"]
+    reasons = []
+    if saved.get("inputs") != inputs:
+        reasons.append("project inputs or environment changed")
+    outputs = saved.get("claimed_outputs")
+    names = saved.get("claimed_files")
+    if (not isinstance(outputs, dict) or not isinstance(names, list)
+            or not all(isinstance(name, str) for name in names)
+            or outputs.keys() != set(names)):
+        return reasons + ["missing output evidence, regenerate the snapshot"]
+    for name, expected in outputs.items():
+        try:
+            current = output_digest(root, name)
+        except (OSError, ValueError, RuntimeError):
+            reasons.append(f"missing or unreadable output: {name}")
+        else:
+            if current != expected:
+                reasons.append(f"changed output: {name}")
+    return reasons
+
+
 def handoff(root, report):
     target = root / ".nobluff/handoff.md"
     if target.parent.is_symlink() or target.is_symlink():
@@ -762,6 +798,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if (args.snapshot or args.check_snapshot) and (args.staged or args.since):
         parser.error("snapshots require worktree mode")
+    if args.check_snapshot and (args.claim or args.claim_nonempty or args.test_command
+                                or args.config or args.scope or args.no_run or args.handoff
+                                or args.repeat != 1 or args.timeout != 600):
+        parser.error("--check-snapshot only checks saved evidence. Run verification for new options.")
     if args.repeat < 1:
         parser.error("--repeat must be positive")
 
@@ -781,10 +821,11 @@ def main(argv: list[str] | None = None) -> int:
             before = fingerprint(root, output)
             if args.check_snapshot:
                 saved = json.loads(output.read_text(encoding="utf-8"))
-                fresh = (isinstance(saved, dict) and saved.get("inputs") == before
-                         and saved.get("verdict") == "VERIFIED")
-                result = {"verdict": "CURRENT" if fresh else "STALE", "exit_code": 0 if fresh else 2}
-                sys.stdout.write((json.dumps(result) if args.json else result["verdict"]) + "\n")
+                reasons = stale_reasons(root, saved, before)
+                result = {"verdict": "STALE" if reasons else "CURRENT",
+                          "exit_code": 2 if reasons else 0, "reasons": reasons}
+                text = json.dumps(result) if args.json else "\n".join([result["verdict"], *reasons])
+                sys.stdout.write(text + "\n")
                 return result["exit_code"]
         report = verify(root, command, args.claim,
                         run_tests=not args.no_run, timeout=args.timeout,
@@ -799,6 +840,11 @@ def main(argv: list[str] | None = None) -> int:
                                          "detail": "inputs changed during verification"})
                 if report["exit_code"] != 1:
                     report.update(verdict="STALE", exit_code=2)
+            if report["verdict"] == "VERIFIED":
+                # Build outputs may be generated during the run and ignored by Git.
+                report["claimed_outputs"] = {
+                    name: output_digest(root, name) for name in report["claimed_files"]
+                }
             with output.open("x", encoding="utf-8") as f:
                 json.dump(report, f, indent=2)
         if args.handoff:

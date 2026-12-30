@@ -51,8 +51,27 @@ command arguments and test logs may contain sensitive data. Snapshots
 record UTC time, HEAD, index, worktree fingerprint, Python, platform,
 checks and test output. A changed input during the run invalidates a
 successful result. A later freshness check returns CURRENT (0) only
-for a previously VERIFIED result with matching inputs, otherwise STALE
-(2). Run verification again to refresh evidence.
+for a previously VERIFIED result with matching inputs and claimed outputs.
+Otherwise it returns STALE (2) and explains what changed. Use `--json`
+to read the `reasons` array. Refresh older snapshots once because they
+lack output evidence.
+
+### Check generated files
+
+For an ignored build directory, explicitly name the deliverable when
+saving the snapshot. The test command can generate it during the run.
+
+```sh
+python3 "$scripts/verify.py" . --claim-nonempty dist/report.csv --snapshot "$reports/build.json"
+python3 "$scripts/verify.py" . --check-snapshot "$reports/build.json" --json
+```
+
+The verifier hashes files from `--claim`, `--claim-nonempty` and
+`claim_files` after tests pass, including Git-ignored files. They must
+resolve to regular files inside the project. Removing a file or changing
+its bytes invalidates the evidence, even if its size stays the same.
+A freshness check only reads the saved evidence and current files.
+Run verification again to add claims or change the test command.
 
 Use worktree mode and an existing commit. Ignored files, untracked
 __pycache__ directories, the untracked handoff and the evidence output
