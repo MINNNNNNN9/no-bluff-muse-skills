@@ -34,6 +34,8 @@
 
 - Fix every secret finding before you report anything else. Explain each debug leftover and each new TODO you keep, or remove it.
 
+- Consult `references/verification-workflows.md` for snapshots, scope, npm review and isolated experiments. Use `--repeat` for intermittent failures. Investigate UNSTABLE runs and rerun stale evidence before reporting completion.
+
 ## Check the diff like a reviewer
 
 - Read the full diff of your own change before you finish. Look for edits outside the task scope, accidental formatting churn, and files you do not remember touching.

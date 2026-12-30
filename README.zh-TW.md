@@ -66,6 +66,13 @@ exclude = ["fixtures/**", "*.snap"]  # 掃描時跳過的路徑
 假設的檢查，bisect 歷史、輸入與程式路徑，修根因不修症狀，
 最後用回歸測試守住。
 
+## 驗證變更
+
+[驗證指南](skills/proof_of_work/references/verification-workflows.md) 包含暫存區測試、
+重複執行、範圍檢查、證據快照、交接、修復前後比對、Python 變異測試和 npm 依賴審查。
+另有 [GitHub Action](docs/github-action.md) 和 [12 項驗證挑戰](evals/CHALLENGE.md)。
+重跑結果不一致時回報 UNSTABLE，快照過期時回報 STALE，兩者都需要重新查證。
+
 ## 安裝
 
 ```bash

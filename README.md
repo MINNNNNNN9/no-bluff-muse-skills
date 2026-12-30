@@ -88,6 +88,14 @@ most likely to prove your favourite one wrong, bisect history / input /
 code path, fix the cause instead of the symptom, and guard it with a
 regression test.
 
+## Verify a change
+
+[Verification workflows](skills/proof_of_work/references/verification-workflows.md)
+cover staged exports, repeated runs, scope checks, evidence snapshots,
+handoffs, before/after reproductions, Python mutation testing and npm review.
+Use the [composite GitHub Action](docs/github-action.md) in CI or run
+the [verifier challenge](evals/CHALLENGE.md) locally.
+
 ## Install
 
 ```bash
