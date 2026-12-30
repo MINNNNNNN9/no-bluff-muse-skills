@@ -460,6 +460,34 @@ def scan_added_lines(added_lines: list[tuple[str, str]],
             "new_todos": dedupe(todos)}
 
 
+def _empty_suite_reason(output: str) -> str | None:
+    """Recognise explicit zero/all-skipped summaries, not arbitrary log lines."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", output).strip()
+    # Older unittest versions can exit 0 even when discovery finds nothing.
+    match = re.search(
+        r"^Ran (\d+) tests? in [\d.]+s\s+OK(?: \(skipped=(\d+)\))?\Z", text, re.M)
+    if match:
+        total, skipped = map(int, match.groups("0"))
+        if total == 0:
+            return "unittest ran zero tests"
+        if skipped == total:
+            return "unittest reported only skipped tests"
+        return None
+
+    # pytest prints the counts on the last line, optionally between '=' bars.
+    last = text.rpartition("\n")[2].strip("= ")
+    match = re.fullmatch(r"(.+) in [\d.]+s(?: \([\d:]+\))?", last)
+    if match:
+        counts = match[1].split(", ")
+        if counts == ["no tests ran"]:
+            return "pytest ran zero tests"
+        if (any(re.fullmatch(r"[1-9]\d* skipped", item) for item in counts)
+                and all(re.fullmatch(r"\d+ (skipped|deselected|warnings?)", item)
+                        for item in counts)):
+            return "pytest reported only skipped tests"
+    return None
+
+
 def verify(root: Path, test_command: list[str] | None, claims: list[str],
            run_tests: bool = True, timeout: int = 600,
            staged: bool = False, since: str | None = None,
@@ -514,17 +542,22 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
         else:
             try:
                 proc = run(command, root, timeout=timeout)
-                output = (proc.stdout + proc.stderr).strip().splitlines()
+                output = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
                 test_result = {
                     "command": " ".join(command),
                     "exit_code": proc.returncode,
                     "output_tail": output[-15:],
                 }
-                checks.append({
-                    "name": f"test suite: {' '.join(command)}",
-                    "status": "pass" if proc.returncode == 0 else "fail",
-                    "detail": f"exit code {proc.returncode}",
-                })
+                status = "fail" if proc.returncode else "pass"
+                detail = f"exit code {proc.returncode}"
+                if proc.returncode == 0:
+                    reason = (_empty_suite_reason(proc.stderr)
+                              or _empty_suite_reason(proc.stdout))
+                    if reason:
+                        status = "inconclusive"
+                        detail += f" ({reason})"
+                checks.append({"name": f"test suite: {' '.join(command)}",
+                               "status": status, "detail": detail})
             except subprocess.TimeoutExpired:
                 checks.append({"name": "test suite", "status": "fail",
                                "detail": f"timed out after {timeout}s"})

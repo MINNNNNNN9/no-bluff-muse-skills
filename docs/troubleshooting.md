@@ -24,6 +24,17 @@ which skips free-standing pytest functions. For mixed suites without
 these markers, install pytest in the active environment and pin
 `test_command = "python3 -m pytest -q"` in `.nobluff.toml`.
 
+## Test command exited 0 but the report is partial
+
+The checker looks for standard unittest and pytest summaries at the end
+of stdout or stderr. A summary showing zero tests or only skipped tests
+leaves behaviour unverified. The report preserves the runner's exit
+code. A nonzero runner exit still fails the check.
+
+Keep the summary visible (use pytest -q instead of -qq). Custom output
+formats and other test runners still rely on the command's exit code.
+Check the selected tests and skip reasons before reporting coverage.
+
 ## The secret scan flags a fixture
 
 Test fixtures with fake credentials are the usual false positive.

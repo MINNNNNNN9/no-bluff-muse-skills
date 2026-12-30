@@ -93,6 +93,19 @@ class TestVerify(unittest.TestCase):
             self.assertIn({"name": "test suite", "status": "inconclusive",
                            "detail": "skipped by --no-run"}, report["checks"])
 
+    def test_all_skipped_is_partial_but_a_real_pass_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp), test_body="self.skipTest('offline')")
+            report = verify.verify(root, None, [])
+            self.assertEqual(report["tests"]["exit_code"], 0)
+            self.assertEqual(report["verdict"], "PARTIALLY VERIFIED")
+            self.assertEqual(report["exit_code"], 2)
+            self.assertIn("skipped", report["checks"][-1]["detail"])
+            with (root / "tests/test_sample.py").open("a") as tests:
+                tests.write("\n    def test_real(self):\n        self.assertEqual(2 + 2, 4)\n")
+            report = verify.verify(root, None, [])
+            self.assertEqual(report["verdict"], "VERIFIED")
+
     def test_inconclusive_without_test_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -106,6 +119,29 @@ class TestVerify(unittest.TestCase):
             root = make_project(Path(tmp))
             command = verify.detect_test_command(root)
             self.assertIn("unittest", command)
+
+
+class TestPythonSummaries(unittest.TestCase):
+    def test_unittest_zero_and_skipped(self):
+        for summary in ("Ran 0 tests in 0.000s\n\nOK",
+                        "Ran 2 tests in 0.001s\n\nOK (skipped=2)"):
+            self.assertTrue(verify._empty_suite_reason(summary))
+        self.assertIsNone(verify._empty_suite_reason(
+            "Ran 2 tests in 0.001s\n\nOK (skipped=1)"))
+
+    def test_pytest_skips_with_warnings_and_colour(self):
+        for summary in ("1 skipped in 0.02s",
+                        "=== \033[33m2 skipped\033[0m, 1 warning in 0.34s ===",
+                        "1 deselected, 2 skipped in 1.21s",
+                        "no tests ran in 0.01s"):
+            with self.subTest(summary=summary):
+                self.assertTrue(verify._empty_suite_reason(summary))
+
+    def test_mixed_or_unrelated_output_does_not_trigger(self):
+        for summary in ("1 passed, 1 skipped in 0.01s",
+                        "1 skipped in 0.02s\n1 passed in 0.02s",
+                        "a diagnostic about 1 skipped in 1.23s", ""):
+            self.assertIsNone(verify._empty_suite_reason(summary))
 
 
 class TestDetectTestCommand(unittest.TestCase):
