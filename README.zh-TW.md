@@ -24,8 +24,9 @@ python3 skills/proof_of_work/scripts/verify.py /path/to/project --claim new_file
 檢查器會自動偵測並執行測試指令（npm / cargo / go / unittest /
 pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make）、摘要 git diff、掃描新增行裡的密鑰、debug 殘留與
 新的 TODO，並確認宣稱建立的檔案真的存在。結束碼：`0` 已驗證、
-`1` 失敗、`2` 無法判定。不是 `VERIFIED` 就不准說完成，
-除非明說哪裡沒查到。
+`1` 失敗、`2` 部分驗證（PARTIALLY VERIFIED）或無法判定（INCONCLUSIVE）。
+使用 `--no-run` 跳過測試時，若其他檢查未失敗，結束碼為 `2`。
+只有 `VERIFIED` 才能宣稱完成。
 
 專案可在根目錄用 `.nobluff.toml` 固定預設值（命令列旗標優先；
 `--claim` 是加到 `claim_files` 上）：

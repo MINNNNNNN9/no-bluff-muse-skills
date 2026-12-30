@@ -57,6 +57,8 @@ class TestPreCommitExample(unittest.TestCase):
         result = run_hook(2)
         self.assertEqual(result.returncode, 0)
         self.assertIn("INCONCLUSIVE", result.stderr)
+        self.assertIn("PARTIALLY VERIFIED", result.stderr)
+        self.assertNotIn("nothing was checked", result.stderr)
 
     def test_inconclusive_blocks_when_strict(self):
         result = run_hook(2, strict=True)

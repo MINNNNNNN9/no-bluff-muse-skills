@@ -79,6 +79,20 @@ class TestVerify(unittest.TestCase):
             self.assertEqual(report["verdict"], "VERIFIED")
             self.assertTrue(report["scan"]["debug_leftovers"])
 
+    def test_no_run_reports_missing_test_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp), test_body="self.fail()")
+            result = subprocess.run(
+                [sys.executable, verify.__file__, str(root), "--no-run"],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("PARTIALLY VERIFIED", result.stdout)
+            self.assertIn("skipped by --no-run", result.stdout)
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertIsNone(report["tests"])
+            self.assertIn({"name": "test suite", "status": "inconclusive",
+                           "detail": "skipped by --no-run"}, report["checks"])
+
     def test_inconclusive_without_test_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

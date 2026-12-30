@@ -8,10 +8,10 @@ Adjectives ("robust", "clean", "complete") are not claims.
 mechanically so the report does not depend on the agent's memory of
 what it did.
 
-**VERIFIED / FAILED / INCONCLUSIVE** — the three checker verdicts,
-exit codes `0` / `1` / `2`. Only VERIFIED supports an unqualified
-"done". INCONCLUSIVE means evidence was unavailable, not that the
-work is probably fine.
+**Verdict** — only VERIFIED (exit `0`) supports an unqualified "done".
+FAILED (exit `1`) takes precedence whenever a check fails. With missing
+evidence, the checker returns PARTIALLY VERIFIED if any check passed
+or INCONCLUSIVE if none passed. Both return exit `2`.
 
 **Reproduction** — a concrete input or sequence that makes the bug
 happen on demand, captured before the fix. Without it, "fixed" is

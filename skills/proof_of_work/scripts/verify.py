@@ -10,8 +10,8 @@ claim against the working tree:
 * verifies that files the agent claimed to create actually exist,
 * emits a Markdown or JSON report and a meaningful exit code.
 
-Exit codes: 0 = verified, 1 = failed checks, 2 = inconclusive
-(no test command found and nothing else could be checked).
+Exit codes: 0 = verified, 1 = failed checks, 2 = partially verified
+or inconclusive (including skipped tests via --no-run).
 
 Usage:
     python3 verify.py [path] [--test-command "..."] [--claim FILE ...]
@@ -502,7 +502,10 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
                        "detail": f"{len(scan['new_todos'])} added"})
 
     test_result = None
-    if run_tests:
+    if not run_tests:
+        checks.append({"name": "test suite", "status": "inconclusive",
+                       "detail": "skipped by --no-run"})
+    else:
         command = test_command or config["test_command"] \
             or detect_test_command(root)
         if command is None:
@@ -590,7 +593,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--test-command", help="override detected test command")
     parser.add_argument("--claim", action="append", default=[],
                         help="file the agent claimed to create (repeatable)")
-    parser.add_argument("--no-run", action="store_true", help="skip running tests")
+    parser.add_argument("--no-run", action="store_true",
+                        help="skip tests (exit 2 unless another check fails)")
     parser.add_argument("--json", action="store_true", help="emit JSON")
     parser.add_argument("--timeout", type=int, default=600)
     mode = parser.add_mutually_exclusive_group()

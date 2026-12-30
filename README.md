@@ -40,9 +40,10 @@ Changed: 2 file(s), untracked: 1 file(s)
 The checker detects the test command (npm / cargo / go / unittest /
 pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make), runs it, summarises the git diff, scans added lines
 for secrets, debug leftovers, and new TODOs, and verifies claimed
-files exist. Exit codes: `0` verified, `1` failed, `2` inconclusive —
-and the skill forbids reporting "done" on anything but `VERIFIED`
-without saying what could not be checked.
+files exist. Exit code `0` means VERIFIED and `1` means FAILED.
+Missing evidence gives PARTIALLY VERIFIED or INCONCLUSIVE (exit `2`).
+For example, `--no-run` skips the suite and returns `2` unless another
+check fails. Only VERIFIED supports reporting "done".
 
 Pin per-project defaults in `.nobluff.toml` at the project root
 (flags override it; `--claim` adds to `claim_files`):

@@ -47,10 +47,10 @@ some machines and different files on the runner.
 
 ## Exit code 2 in CI
 
-Inconclusive in CI usually means the checkout has no diff to inspect
-(a clean tree after checkout) or no test command was found. Use the
-`--since <ref>` diff mode against the base branch so there is an actual
-change set, and pin `test_command` so detection is not left to chance.
+Read each inconclusive check. Remove `--no-run` to run tests, pin
+`test_command` if detection failed, or check the scan's diagnostic.
+A clean working tree alone does not cause exit code 2. Use
+`--since <ref>` to inspect committed changes against the base branch.
 
 ## The skill did not trigger
 

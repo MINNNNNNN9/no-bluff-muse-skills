@@ -1,12 +1,12 @@
 # FAQ
 
-## The checker says INCONCLUSIVE. Did the work fail?
+## The checker says PARTIALLY VERIFIED or INCONCLUSIVE. Did the work fail?
 
-No. Exit code `2` means the checker could not gather enough evidence —
-for example no test command was detected, or the working tree had no
-changes to inspect. That is different from exit code `1`, which means a
-check ran and failed. Report an inconclusive result as unverified, name
-what could not be checked, and do not upgrade it to "done" in prose.
+Exit code `2` means evidence is missing. For example, with `--no-run`
+a successful scan gives PARTIALLY VERIFIED because tests were skipped.
+If no checks pass and none fail, the verdict is INCONCLUSIVE. Report
+which checks ran and what remains unverified. A failed check always
+takes precedence and returns exit code `1`.
 
 ## My project has no tests. Is proof_of_work useless?
 
