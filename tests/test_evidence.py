@@ -68,6 +68,74 @@ class Evidence(unittest.TestCase):
         self.test.write_text("# changed")
         self.assertIn("STALE", self.cli("--check-snapshot", "proof.json").stdout)
 
+    def test_snapshot_detects_ignored_output_changes(self):
+        (self.root / ".gitignore").write_text("dist/\n")
+        dist = self.root / "dist"
+        dist.mkdir()
+        output = dist / "report.csv"
+        output.write_text("123")
+        r = self.cli("--snapshot", "proof.json", "--claim-nonempty", "dist/report.csv")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        check = ("--check-snapshot", "proof.json", "--json")
+        (dist / "unrelated.log").touch()
+        self.assertEqual(self.cli(*check).returncode, 0)
+        for content in ("456", "", None):
+            with self.subTest(content=content):
+                if content is None:
+                    output.unlink()
+                else:
+                    output.write_text(content)
+                result = self.cli(*check)
+                self.assertEqual(result.returncode, 2)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["verdict"], "STALE")
+                self.assertIn("dist/report.csv", " ".join(data["reasons"]))
+        output.write_text("123")
+        self.assertEqual(self.cli(*check).returncode, 0)
+
+    def test_snapshot_records_configured_output_after_tests(self):
+        (self.root / ".gitignore").write_text("built.txt\n")
+        (self.root / ".nobluff.toml").write_text('claim_files = ["built.txt"]\n')
+        self.test.write_text(
+            "import unittest\nfrom pathlib import Path\n"
+            "class Build(unittest.TestCase):\n"
+            "    def test_build(self):\n"
+            "        Path('built.txt').write_text('built')\n"
+        )
+        result = self.cli("--snapshot", "proof.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.cli("--check-snapshot", "proof.json").returncode, 0)
+        (self.root / "built.txt").unlink()
+        result = self.cli("--check-snapshot", "proof.json")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("built.txt", result.stdout)
+        self.assertFalse((self.root / "built.txt").exists())
+
+    def test_check_snapshot_cannot_silently_accept_new_claims(self):
+        self.assertEqual(self.cli("--snapshot", "proof.json").returncode, 0)
+        result = self.cli("--check-snapshot", "proof.json", "--claim", "missing")
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("CURRENT", result.stdout)
+
+    def test_snapshot_rejects_external_claim_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "outside"
+            outside.write_text("outside")
+            (self.root / "link").symlink_to(outside)
+            result = self.cli("--snapshot", "proof.json", "--claim", "link")
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn("VERIFIED", result.stdout)
+
+    def test_legacy_snapshot_requires_refresh(self):
+        self.assertEqual(self.cli("--snapshot", "proof.json").returncode, 0)
+        path = self.root / "proof.json"
+        saved = json.loads(path.read_text())
+        saved.pop("claimed_outputs", None)
+        path.write_text(json.dumps(saved))
+        result = self.cli("--check-snapshot", "proof.json")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("STALE", result.stdout)
+
     def test_experiments(self):
         script = SCRIPT.with_name("experiment.py")
         def experiment(*args):
