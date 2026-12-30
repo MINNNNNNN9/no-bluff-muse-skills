@@ -16,6 +16,8 @@
 
 - Run the reproduction again after the fix and compare the two outputs directly. A fix that was never seen failing is a guess.
 
+- When both runs produce JUnit XML, run `python3 scripts/compare_tests.py before.xml after.xml` from this skill folder. Read `references/test-comparison.md` for the supported format. Report new failures separately from existing ones. Investigate missing and newly skipped tests before claiming a fix.
+
 - Add or update a test that fails without your change and passes with it when the project has a test suite. Name the test in your report.
 
 ## Verify with the bundled checker

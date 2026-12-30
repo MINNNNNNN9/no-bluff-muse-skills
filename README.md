@@ -49,6 +49,11 @@ Use `--claim` for a regular file (including an empty package marker)
 and `--claim-nonempty report.csv` for an output that must contain at
 least one byte. Check the data separately.
 
+Compare two JUnit XML reports with
+`python3 skills/proof_of_work/scripts/compare_tests.py before.xml after.xml`.
+It lists new and persistent failures, recoveries, missing cases and new
+skips by name. See the [comparison guide](skills/proof_of_work/references/test-comparison.md).
+
 Pin per-project defaults in `.nobluff.toml` at the project root
 (flags override it; `--claim` adds to `claim_files`):
 

@@ -32,6 +32,11 @@ pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make）、摘要 g
 可用 `--claim-nonempty report.csv` 確認檔案至少有 1 位元組。
 資料格式與內容是否正確仍須另外驗證。
 
+若兩次測試都有 JUnit XML 報告，可執行
+`python3 skills/proof_of_work/scripts/compare_tests.py before.xml after.xml`。
+工具會依測試名稱列出新增或持續的失敗、恢復通過、消失和新跳過的案例。
+詳見[比對指南](skills/proof_of_work/references/test-comparison.md)。
+
 專案可在根目錄用 `.nobluff.toml` 固定預設值（命令列旗標優先；
 `--claim` 是加到 `claim_files` 上）：
 

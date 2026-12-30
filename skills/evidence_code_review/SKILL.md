@@ -6,6 +6,8 @@
 
 - Read the tests that cover the changed code before you judge correctness. Missing coverage for new behaviour is itself a finding.
 
+- Compare which tests ran on each revision. Check disappeared or newly skipped cases for renames, changed selection and lost coverage. When an assertion changes, identify the requirement that justifies the new expectation. Ask for that evidence if it is missing.
+
 - Check the callers of every changed function, not only the function body. Most review misses live at the boundary between changed and unchanged code.
 
 ## Prove every finding
