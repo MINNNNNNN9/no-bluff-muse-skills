@@ -77,6 +77,10 @@ explicit verdict plus what was *not* reviewed. Pull-request mode
 pins the head SHA, drafts the review locally, and posts nothing
 until the user approves the exact text for that specific PR.
 
+For Python tests, [review two source versions](skills/evidence_code_review/references/test-review.md)
+to locate removed tests, changed assertions and new skip markers.
+The helper parses both files without importing them.
+
 ### 🧭 root_cause_debugging — hypotheses, not vibes
 
 Reproduce on demand, write down competing hypotheses, run the check

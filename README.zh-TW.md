@@ -56,6 +56,10 @@ exclude = ["fixtures/**", "*.snap"]  # 掃描時跳過的路徑
 風格），附檔案與行號、修正方向，最後給明確結論，
 並列出沒有 review 的部分。
 
+可[比對兩版 Python 測試檔](skills/evidence_code_review/references/test-review.md)，
+找出消失的測試、變動的斷言與新增的跳過標記。工具只解析原始碼，
+列出的行號供審查者查證，仍須重現問題才能認定缺陷。
+
 ### root_cause_debugging — 用假設，不用感覺
 
 先讓失敗穩定重現，寫下互相競爭的假設，優先跑最能推翻自己

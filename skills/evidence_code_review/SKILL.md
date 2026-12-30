@@ -8,6 +8,8 @@
 
 - Compare which tests ran on each revision. Check disappeared or newly skipped cases for renames, changed selection and lost coverage. When an assertion changes, identify the requirement that justifies the new expectation. Ask for that evidence if it is missing.
 
+- For two versions of a Python test file, run `python3 scripts/review_tests.py before.py after.py` from this skill folder. Treat its file and line references as questions. Reproduce the behaviour before reporting a defect. See `references/test-review.md` for limits.
+
 - Check the callers of every changed function, not only the function body. Most review misses live at the boundary between changed and unchanged code.
 
 ## Prove every finding
