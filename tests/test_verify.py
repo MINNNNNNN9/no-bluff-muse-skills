@@ -171,6 +171,41 @@ class TestPythonSummaries(unittest.TestCase):
             self.assertIsNone(verify._empty_suite_reason(summary))
 
 
+class TestPassingCounts(unittest.TestCase):
+    def test_node_spec_and_tap_require_actual_passes(self):
+        for prefix in ("ℹ", "#"):
+            for passed, skipped, todo in ((0, 0, 0), (0, 1, 0), (0, 0, 1), (2, 1, 1)):
+                summary = "\n".join(f"{prefix} {line}" for line in (
+                    f"tests {passed + skipped + todo}", "suites 0", f"pass {passed}",
+                    "fail 0", "cancelled 0", f"skipped {skipped}", f"todo {todo}",
+                    "duration_ms 38.51"))
+                with self.subTest(summary=summary):
+                    self.assertEqual(bool(verify._empty_suite_reason(summary)), passed == 0)
+                    self.assertEqual(verify._passing_count(summary), passed)
+        self.assertIsNone(verify._passing_count("# pass 0\n# skipped 1"))
+
+    def test_python_counts_exclude_non_passing_results(self):
+        for summary, expected in (
+            ("Ran 4 tests in 0.01s\n\nOK (skipped=1, expected failures=1)", 2),
+            ("Ran 1 test in 0.01s\n\nOK (expected failures=1)", 0),
+            ("=== \033[32m3 passed\033[0m, 1 skipped, 4 xfailed, 1 warning in 0.02s ===", 3),
+            ("1 skipped, 1 deselected, 1 xfailed in 0.03s", 0),
+            ("2 passed, 3 subtests passed in 0.50s", 2),
+            ("log: 99 passed in 0.01s", None),
+            ("unrecognised output", None),
+        ):
+            with self.subTest(summary=summary):
+                self.assertEqual(verify._passing_count(summary), expected)
+
+    def test_only_positive_integer_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for value in ("true", "0", "-1", "2.5", '"3"'):
+                (root / ".nobluff.toml").write_text(f"min_passed = {value}\n")
+                with self.subTest(value=value), self.assertRaises(verify.ConfigError):
+                    verify.load_config(root)
+
+
 class TestDetectTestCommand(unittest.TestCase):
     def detect(self, files):
         with tempfile.TemporaryDirectory() as tmp:

@@ -33,6 +33,10 @@ Changed: 2 file(s), untracked: 1 file(s)
 
 El comprobador detecta el comando de pruebas (npm / cargo / go / unittest / pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make), lo ejecuta, resume el diff de git, escanea las líneas añadidas en busca de secretos, restos de depuración y TODO nuevos, y verifica que los archivos afirmados existan. Códigos de salida: `0` verificado, `1` fallido, `2` no concluyente; y la skill prohíbe reportar «listo» con cualquier cosa que no sea `VERIFIED` sin decir qué no se pudo comprobar.
 
+Usa `--min-passed 20` para detectar filtros que reducen el conjunto de pruebas.
+Cada ejecución debe registrar al menos 20 pruebas superadas.
+Consulta los [resúmenes compatibles](docs/troubleshooting.md#test-counts).
+
 Fija valores por defecto por proyecto en `.nobluff.toml` en la raíz del proyecto (las banderas lo sobrescriben; `--claim` se añade a `claim_files`):
 
 ```toml

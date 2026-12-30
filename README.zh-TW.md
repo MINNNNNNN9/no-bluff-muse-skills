@@ -28,6 +28,9 @@ pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make）、摘要 g
 使用 `--no-run` 跳過測試時，若其他檢查未失敗，結束碼為 `2`。
 只有 `VERIFIED` 才能宣稱完成。
 
+若擔心篩選條件讓測試漏跑，可用 `--min-passed 20` 要求每輪至少通過 20 項。
+跳過的案例不計入通過數。詳見[支援的測試摘要](docs/troubleshooting.md#test-counts)。
+
 `--claim` 會確認路徑指向一般檔案，允許空檔案。若輸出必須有資料，
 可用 `--claim-nonempty report.csv` 確認檔案至少有 1 位元組。
 資料格式與內容是否正確仍須另外驗證。

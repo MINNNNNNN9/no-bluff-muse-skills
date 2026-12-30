@@ -15,7 +15,7 @@ or inconclusive (including skipped tests via --no-run).
 
 Usage:
     python3 verify.py [path] [--test-command "..."] [--claim FILE ...]
-                      [--claim-nonempty FILE ...]
+                      [--claim-nonempty FILE ...] [--min-passed N]
                       [--no-run] [--json] [--timeout SECONDS]
                       [--staged | --since REF] [--config FILE]
 
@@ -64,7 +64,7 @@ except ModuleNotFoundError:  # Python 3.10: flat-format fallback below
     tomllib = None
 
 CONFIG_NAME = ".nobluff.toml"
-CONFIG_KEYS = {"test_command", "claim_files", "exclude"}
+CONFIG_KEYS = {"test_command", "claim_files", "exclude", "min_passed"}
 
 SECRET_PATTERNS = [
     (re.compile(r"AKIA[0-9A-Z]{16}"), "AWS access key id"),
@@ -217,9 +217,8 @@ class ConfigError(Exception):
 def _parse_simple_toml(text: str) -> dict:
     """Parse the documented flat config format without tomllib (3.10).
 
-    Only `key = "string"` and `key = ["a", "b"]` (possibly spanning
-    lines) are supported; anything else is a ConfigError rather than
-    a guess.
+    Supports positive integers, strings and lists of strings.
+    Unsupported values raise ConfigError.
     """
     data: dict = {}
     pending = ""
@@ -256,7 +255,7 @@ def load_config(root: Path, config_path: str | Path | None = None) -> dict:
     """Load .nobluff.toml defaults; absent file means empty defaults.
 
     Returns {"path": str | None, "test_command": list[str] | None,
-    "claim_files": list[str], "exclude": list[str]}. Raises
+    "claim_files": list[str], "exclude": list[str], "min_passed": int | None}. Raises
     ConfigError on unreadable/invalid config, unknown keys, or
     wrong types — never silently ignores a config the user wrote.
     """
@@ -265,7 +264,7 @@ def load_config(root: Path, config_path: str | Path | None = None) -> dict:
         raise ConfigError(f"config file not found: {path}")
     if not path.is_file():
         return {"path": None, "test_command": None,
-                "claim_files": [], "exclude": []}
+                "claim_files": [], "exclude": [], "min_passed": None}
     try:
         if tomllib is not None:
             with path.open("rb") as handle:
@@ -281,6 +280,9 @@ def load_config(root: Path, config_path: str | Path | None = None) -> dict:
         raise ConfigError(
             f"unknown key(s) in {path}: {', '.join(unknown)} "
             f"(known: {', '.join(sorted(CONFIG_KEYS))})")
+    minimum = data.get("min_passed")
+    if "min_passed" in data and (type(minimum) is not int or minimum < 1):
+        raise ConfigError("min_passed must be a positive integer")
     test_command = data.get("test_command")
     if test_command is not None:
         if not isinstance(test_command, str) or not test_command.strip():
@@ -296,7 +298,7 @@ def load_config(root: Path, config_path: str | Path | None = None) -> dict:
                 isinstance(item, str) and item.strip() for item in value):
             raise ConfigError(f"{key} must be a list of non-empty strings")
         lists[key] = value
-    return {"path": str(path), "test_command": test_command,
+    return {"path": str(path), "test_command": test_command, "min_passed": minimum,
             "claim_files": lists["claim_files"], "exclude": lists["exclude"]}
 
 
@@ -480,32 +482,73 @@ def scan_added_lines(added_lines: list[tuple[str, str]],
             "new_todos": dedupe(todos)}
 
 
-def _empty_suite_reason(output: str) -> str | None:
-    """Recognise explicit zero/all-skipped summaries, not arbitrary log lines."""
+def _passing_count(output: str) -> int | None:
+    """Read the terminal summary only. Unknown counts stay distinct from zero."""
     text = re.sub(r"\x1b\[[0-9;]*m", "", output).strip()
-    # Older unittest versions can exit 0 even when discovery finds nothing.
+    # unittest counts skips and expected failures in its total.
     match = re.search(
-        r"^Ran (\d+) tests? in [\d.]+s\s+OK(?: \(skipped=(\d+)\))?\Z", text, re.M)
+        r"^Ran (\d+) tests? in [\d.]+s\s+OK(?: \(([^)\n]+)\))?\Z", text, re.M)
     if match:
-        total, skipped = map(int, match.groups("0"))
-        if total == 0:
-            return "unittest ran zero tests"
-        if skipped == total:
-            return "unittest reported only skipped tests"
-        return None
+        passed = int(match[1])
+        if match[2]:
+            for item in match[2].split(", "):
+                other = re.fullmatch(r"(?:skipped|expected failures)=(\d+)", item)
+                if not other:
+                    return None
+                passed -= int(other[1])
+        return max(0, passed)
 
-    # pytest prints the counts on the last line, optionally between '=' bars.
+    # Node's built-in spec and TAP reporters use the same final counters.
+    # Anchor the full block so a lone "# pass 0" log cannot change a verdict.
+    node = re.search(
+        r"^([ℹ#]) tests \d+\n\1 suites \d+\n\1 pass (\d+)\n\1 fail \d+\n"
+        r"\1 cancelled \d+\n\1 skipped \d+\n\1 todo \d+\n\1 duration_ms [\d.]+\Z",
+        text, re.M)
+    if node:
+        return int(node[2])
+
+    # pytest prints one final line. Count only top-level passes, never subtests.
     last = text.rpartition("\n")[2].strip("= ")
     match = re.fullmatch(r"(.+) in [\d.]+s(?: \([\d:]+\))?", last)
-    if match:
-        counts = match[1].split(", ")
-        if counts == ["no tests ran"]:
-            return "pytest ran zero tests"
-        if (any(re.fullmatch(r"[1-9]\d* skipped", item) for item in counts)
-                and all(re.fullmatch(r"\d+ (skipped|deselected|warnings?)", item)
-                        for item in counts)):
-            return "pytest reported only skipped tests"
-    return None
+    if not match:
+        return None
+    if match[1] == "no tests ran":
+        return 0
+    passed = None
+    for item in match[1].split(", "):
+        count = re.fullmatch(r"(\d+) (passed|skipped|xfailed|xpassed|failed|errors?)", item)
+        if count:
+            if count[2] == "passed":
+                passed = int(count[1])
+            elif passed is None:
+                passed = 0
+        elif not re.fullmatch(r"\d+ (?:warnings?|deselected|subtests? passed)", item):
+            return None
+    return passed
+
+
+NO_PASSES = "no passing tests (empty, skipped or expected failures)"
+
+
+def _empty_suite_reason(output: str) -> str | None:
+    return NO_PASSES if _passing_count(output) == 0 else None
+
+
+def _test_run(proc: subprocess.CompletedProcess, minimum: int | None) -> dict:
+    # Never sum counts across streams or repetitions.
+    counts = [_passing_count(stream) for stream in (proc.stdout, proc.stderr)]
+    passed = min((n for n in counts if n is not None), default=None)
+    status, reason = "pass", None
+    if proc.returncode:
+        status = "fail"
+    elif passed is None:
+        if minimum is not None:
+            status, reason = "inconclusive", "passing count unknown"
+    elif minimum is not None and passed < minimum:
+        status, reason = "fail", f"{passed} passed, need at least {minimum}"
+    elif passed == 0:
+        status, reason = "inconclusive", NO_PASSES
+    return {"exit_code": proc.returncode, "passed": passed, "status": status, "reason": reason}
 
 
 def _file_check(path: Path, nonempty: bool) -> str:
@@ -528,7 +571,8 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
            staged: bool = False, since: str | None = None,
            config_path: str | Path | None = None,
            nonempty_claims: list[str] | None = None,
-           repeat: int = 1, scope: list[str] | None = None) -> dict:
+           repeat: int = 1, scope: list[str] | None = None,
+           min_passed: int | None = None) -> dict:
     diff = diff_summary(root, staged=staged, since=since)
     with tempfile.TemporaryDirectory() as tmp:
         target = root
@@ -542,14 +586,16 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
             subprocess.run(["git", "checkout-index", "--all", f"--prefix={target}/"],
                            cwd=root, check=True, env=env)
         report = _verify(target, test_command, claims, run_tests, timeout,
-                         config_path, nonempty_claims, diff, repeat, scope)
+                         config_path, nonempty_claims, diff, repeat, scope, min_passed)
         report["root"] = str(root)
         return report
 
 
 def _verify(root, test_command, claims, run_tests, timeout, config_path,
-            nonempty_claims, diff, repeat, scope):
+            nonempty_claims, diff, repeat, scope, min_passed):
     config = load_config(root, config_path)
+    if min_passed is None:
+        min_passed = config["min_passed"]
     # Config supplies defaults; explicit arguments win. Claims merge
     # (config first, de-duplicated) so --claim adds to, not replaces.
     nonempty_claims = nonempty_claims or []
@@ -599,21 +645,25 @@ def _verify(root, test_command, claims, run_tests, timeout, config_path,
                 runs = []
                 for _ in range(repeat):
                     proc = run(command, root, timeout=timeout)
-                    reason = (_empty_suite_reason(proc.stderr)
-                              or _empty_suite_reason(proc.stdout))
-                    runs.append({"exit_code": proc.returncode, "reason": reason})
+                    runs.append(_test_run(proc, min_passed))
                 codes = [r["exit_code"] for r in runs]
                 unstable = 0 in codes and any(codes)
                 output = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
                 test_result = {"command": shlex.join(command), "runs": runs,
-                               "exit_code": proc.returncode, "output_tail": output[-15:]}
-                status = "fail" if any(codes) else "pass"
+                               "min_passed": min_passed, "exit_code": proc.returncode,
+                               "output_tail": output[-15:]}
+                status = max((r["status"] for r in runs),
+                             key=("pass", "inconclusive", "fail").index)
                 detail = f"exit code {codes[0]}" if repeat == 1 else f"exit codes {codes}"
-                for result in runs:
-                    if result["reason"] and status == "pass":
-                        status = "inconclusive"
-                        detail += f" ({result['reason']})"
-                checks.append({"name": f"test suite: {' '.join(command)}",
+                if min_passed is not None:
+                    detail += f", minimum {min_passed} per run"
+                for i, result in enumerate(runs, 1):
+                    reason = result["reason"]
+                    if reason is None and min_passed is not None and result["passed"] is not None:
+                        reason = f"{result['passed']} passed"
+                    if reason:
+                        detail += f" (run {i}: {reason})"
+                checks.append({"name": f"test suite: {test_result['command']}",
                                "status": status, "detail": detail})
             except subprocess.TimeoutExpired:
                 checks.append({"name": "test suite", "status": "fail",
@@ -789,6 +839,8 @@ def main(argv: list[str] | None = None) -> int:
                       help="scan committed changes since REF (git diff REF...HEAD)")
     parser.add_argument("--config", metavar="FILE",
                         help="config file (default: <path>/.nobluff.toml if present)")
+    parser.add_argument("--min-passed", type=int, metavar="N",
+                        help="require at least N passing tests in every run")
     parser.add_argument("--repeat", type=int, default=1, help="number of test runs")
     parser.add_argument("--scope", action="append", help="allowed change glob, repeatable")
     evidence = parser.add_mutually_exclusive_group()
@@ -798,9 +850,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if (args.snapshot or args.check_snapshot) and (args.staged or args.since):
         parser.error("snapshots require worktree mode")
-    if args.check_snapshot and (args.claim or args.claim_nonempty or args.test_command
-                                or args.config or args.scope or args.no_run or args.handoff
-                                or args.repeat != 1 or args.timeout != 600):
+    if args.min_passed is not None and args.min_passed < 1:
+        parser.error("--min-passed must be positive")
+    if args.check_snapshot and (
+            args.min_passed is not None or args.claim or args.claim_nonempty
+            or args.test_command or args.config or args.scope or args.no_run
+            or args.handoff or args.repeat != 1 or args.timeout != 600):
         parser.error("--check-snapshot only checks saved evidence. Run verification for new options.")
     if args.repeat < 1:
         parser.error("--repeat must be positive")
@@ -831,7 +886,7 @@ def main(argv: list[str] | None = None) -> int:
                         run_tests=not args.no_run, timeout=args.timeout,
                         staged=args.staged, since=args.since,
                         config_path=args.config, nonempty_claims=args.claim_nonempty,
-                        repeat=args.repeat, scope=args.scope)
+                        repeat=args.repeat, scope=args.scope, min_passed=args.min_passed)
         if args.snapshot:
             report["inputs"] = before
             report["timestamp"] = datetime.now(timezone.utc).isoformat()

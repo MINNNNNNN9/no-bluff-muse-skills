@@ -53,6 +53,42 @@ class Evidence(unittest.TestCase):
         self.test.write_text(self.test.read_text() + "def test_extra(): assert False\n")
         self.assertIn("-m pytest", self.cli().stdout)
 
+    def test_min_passed_config_and_cli_override(self):
+        (self.root / ".nobluff.toml").write_text("min_passed = 2\n")
+        self.test.write_text(self.test.read_text() +
+                             "    def test_skipped(self): self.skipTest('offline')\n")
+        result = self.cli("--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["verdict"], "FAILED")
+        self.assertEqual(report["tests"]["exit_code"], 0)
+        self.assertEqual(report["tests"]["runs"][0]["passed"], 1)
+        self.assertEqual(report["tests"]["min_passed"], 2)
+        self.assertEqual(self.cli("--min-passed", "1").returncode, 0)
+
+    def test_min_passed_requires_a_summary(self):
+        cmd = ("--test-command", "python3 -c pass")
+        self.assertEqual(self.cli(*cmd).returncode, 0)
+        result = self.cli(*cmd, "--min-passed", "1")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("PARTIALLY VERIFIED", result.stdout)
+        self.assertIn("unknown", result.stdout)
+        self.assertEqual(self.cli("--min-passed", "0").returncode, 2)
+
+    def test_min_passed_applies_to_each_repeat(self):
+        self.test.write_text(self.test.read_text() +
+                             "    def test_extra(self):\n"
+                             "        from pathlib import Path\n"
+                             "        flag = Path('ready')\n"
+                             "        if not flag.exists():\n"
+                             "            flag.touch()\n"
+                             "            self.skipTest('first run')\n")
+        result = self.cli("--repeat", "2", "--min-passed", "2", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual([r["passed"] for r in report["tests"]["runs"]], [1, 2])
+        self.assertEqual(report["verdict"], "FAILED")
+
     def test_repeat_and_scope(self):
         cmd = "python3 -c \"from pathlib import Path; p=Path('flag'); b=p.exists(); p.touch(); exit(int(b))\""
         r = self.cli("--repeat", "2", "--test-command", cmd)
@@ -178,10 +214,10 @@ class Evidence(unittest.TestCase):
 
     def test_action(self):
         import os
-        def action(strict):
+        def action(strict, minimum=""):
             env = dict(os.environ, NB_BASE="HEAD~", NB_COMMAND="", NB_COMPARE="true",
                        NB_INTEGRITY="true", NB_BEFORE="old.xml", NB_AFTER="new.xml",
-                       NB_STRICT=strict)
+                       NB_MIN_PASSED=minimum, NB_STRICT=strict)
             return subprocess.run([sys.executable, str(SCRIPT.parents[3] / "tools/action.py")],
                                   cwd=self.root, env=env, text=True, capture_output=True)
         self.test.write_text(self.test.read_text().replace("True)", "1)"))
@@ -192,5 +228,9 @@ class Evidence(unittest.TestCase):
         self.assertIn("assertion", result.stdout)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(action("false").returncode, 0)
+        below = action("false", "2")
+        self.assertEqual(below.returncode, 1)
+        self.assertIn("1 passed", below.stdout)
+        self.assertEqual(action("false", "0").returncode, 1)
         (self.root / "new.xml").write_text('<testsuite><testcase name="a"><failure/></testcase></testsuite>')
         self.assertEqual(action("false").returncode, 1)

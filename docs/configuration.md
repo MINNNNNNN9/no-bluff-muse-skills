@@ -15,6 +15,9 @@ exclude = ["fixtures/**", "*.snap"]
 - `test_command` — the exact command the checker runs. Pin this when
   auto-detection would pick the wrong runner, or when tests need a
   wrapper (a Makefile target, a container, a specific interpreter).
+- `min_passed` — optional positive integer. For example, `min_passed = 20`
+  requires at least 20 passing tests in each run. The CLI option
+  `--min-passed N` takes precedence. See [supported summaries](troubleshooting.md#test-counts).
 - `claim_files` — regular files every report must account for, including
   intentionally empty files. Use `--claim-nonempty report.csv` to require
   at least one byte. This also strengthens a configured claim for the

@@ -30,8 +30,13 @@ the command in .nobluff.toml if the project uses other collection rules.
 
 ## Repetition and scope
 
-Repeated runs share one checkout. The JSON tests.runs array records
-each completed exit code and any empty-suite reason. Mixed zero and
+Use `--min-passed N` to catch accidental test filtering with unittest,
+pytest or Node's built-in spec and TAP reporters. Each run must reach
+the minimum independently. A shortfall fails and an unknown count leaves
+the check incomplete. The JSON `tests.runs` array records each exit code,
+pass count (null when unknown), status and reason.
+
+Repeated runs share one checkout. Mixed zero and
 nonzero exits give UNSTABLE (1). Review individual causes, including
 state left by a previous run. A timeout stops the sequence. The output
 tail belongs to the final run. Scope globs use the same matching rules as
