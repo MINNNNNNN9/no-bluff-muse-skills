@@ -45,6 +45,9 @@ Missing evidence gives PARTIALLY VERIFIED or INCONCLUSIVE (exit `2`).
 For example, `--no-run` skips the suite and returns `2` unless another
 check fails. Only VERIFIED supports reporting "done".
 
+Use `--min-passed 20` to catch filters that silently shrink a suite.
+Each run must report at least 20 passes. See [supported test summaries](docs/troubleshooting.md#test-counts).
+
 Use `--claim` for a regular file (including an empty package marker)
 and `--claim-nonempty report.csv` for an output that must contain at
 least one byte. Check the data separately.

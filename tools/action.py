@@ -58,6 +58,13 @@ def main():
         args.extend(["--since", base])
     if os.environ["NB_COMMAND"]:
         args.extend(["--test-command", os.environ["NB_COMMAND"]])
+    minimum = os.environ.get("NB_MIN_PASSED", "")
+    if minimum:
+        # A configuration error must block even in advisory mode.
+        if not minimum.isdecimal() or int(minimum) < 1:
+            sys.stderr.write("min-passed must be a positive integer\n")
+            return 1
+        args.extend(["--min-passed", minimum])
     codes = []
     if flag("NB_INTEGRITY"):
         if not base:

@@ -19,6 +19,9 @@ inputs:
   test-integrity:
     description: Review changed Python tests against base
     default: 'false'
+  min-passed:
+    description: Optional positive minimum number of passing tests per run
+    default: ''
   test-command:
     description: Optional trusted test command
     default: ''
@@ -33,5 +36,6 @@ runs:
         NB_INTEGRITY: ${{ inputs.test-integrity }}
         NB_BEFORE: ${{ inputs.before }}
         NB_AFTER: ${{ inputs.after }}
+        NB_MIN_PASSED: ${{ inputs.min-passed }}
         NB_COMMAND: ${{ inputs.test-command }}
       run: python3 "$GITHUB_ACTION_PATH/tools/action.py"

@@ -35,6 +35,10 @@ HEAD export without ignored dependencies. Install Python dependencies in
 the active interpreter. The integrity check compares changed Python test
 files with their merge-base versions. Renames may need review.
 
+Set `min-passed: '20'` under `with` to require 20 passing tests. A count
+below the minimum fails even in advisory mode. Use strict mode to block
+[missing or unrecognised counts](troubleshooting.md#test-counts) too.
+
 To also compare two existing JUnit reports, supply the following inputs.
 Generate both with the same test selection in earlier steps and keep
 them in the workspace. The action does not generate those files.

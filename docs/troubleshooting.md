@@ -24,16 +24,31 @@ which skips free-standing pytest functions. For mixed suites without
 these markers, install pytest in the active environment and pin
 `test_command = "python3 -m pytest -q"` in `.nobluff.toml`.
 
-## Test command exited 0 but the report is partial
+## Test counts
 
-The checker looks for standard unittest and pytest summaries at the end
-of stdout or stderr. A summary showing zero tests or only skipped tests
-leaves behaviour unverified. The report preserves the runner's exit
-code. A nonzero runner exit still fails the check.
+If a filter leaves only one test in a suite of 20, the runner can still
+exit 0. Set `--min-passed 20` or `min_passed = 20` in `.nobluff.toml`
+to catch that drop. Choose a minimum that makes sense for the selected
+suite or CI shard. NoBluff checks each repetition separately.
 
-Keep the summary visible (use pytest -q instead of -qq). Custom output
-formats and other test runners still rely on the command's exit code.
-Check the selected tests and skip reasons before reporting coverage.
+| Summary after a successful command | Default | With a minimum |
+| --- | --- | --- |
+| Zero passes, including all skipped | Incomplete (2) | Failed (1) |
+| Some passes below the requested minimum | Pass | Failed (1) |
+| Unrecognised or hidden summary | Uses command exit code | Incomplete (2) |
+
+Other checks can still fail the run. A nonzero runner exit always fails.
+The JSON report keeps the original exit code and records the count in
+`tests.runs[].passed` (`null` if unknown).
+
+The checker recognises standard terminal summaries from Python unittest,
+pytest and Node.js built-in spec and TAP reporters. Keep the summary
+visible (for example, use pytest -q instead of -qq). Skipped, expected
+failure and pending cases do not count as passes. For unittest the
+checker conservatively subtracts reported skips, including skipped
+subtests. With multiple commands, only the last summary on each stream
+is visible and the lower recognised count applies. For coverage of
+specific tests, [compare named cases](../skills/proof_of_work/references/test-comparison.md).
 
 ## The secret scan flags a fixture
 
