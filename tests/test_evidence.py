@@ -107,3 +107,22 @@ class Evidence(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "manifest")
         self.assertEqual(review().returncode, 0)
+
+    def test_action(self):
+        import os
+        def action(strict):
+            env = dict(os.environ, NB_BASE="HEAD~", NB_COMMAND="", NB_COMPARE="true",
+                       NB_INTEGRITY="true", NB_BEFORE="old.xml", NB_AFTER="new.xml",
+                       NB_STRICT=strict)
+            return subprocess.run([sys.executable, str(SCRIPT.parents[3] / "tools/action.py")],
+                                  cwd=self.root, env=env, text=True, capture_output=True)
+        self.test.write_text(self.test.read_text().replace("True)", "1)"))
+        self.git("commit", "-qam", "edit assertion")
+        for name in ("old.xml", "new.xml"):
+            (self.root / name).write_text('<testsuite><testcase name="a"/></testsuite>')
+        result = action("true")
+        self.assertIn("assertion", result.stdout)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(action("false").returncode, 0)
+        (self.root / "new.xml").write_text('<testsuite><testcase name="a"><failure/></testcase></testsuite>')
+        self.assertEqual(action("false").returncode, 1)
