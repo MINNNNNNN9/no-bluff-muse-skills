@@ -1,0 +1,51 @@
+# Troubleshooting
+
+## "No test command detected"
+
+The checker looks for common runners (npm, cargo, go, unittest, pytest,
+Maven, Gradle, RSpec, Rake, PHPUnit, Composer, make). If your project
+uses something else, or the runner lives in a subdirectory, pin it:
+
+```toml
+# .nobluff.toml
+test_command = "make -C backend test"
+```
+
+Then re-run the checker and confirm the report names your command.
+A green result from a command you did not expect is not evidence.
+
+## The secret scan flags a fixture
+
+Test fixtures with fake credentials are the usual false positive.
+Exclude them explicitly instead of disabling the scan:
+
+```toml
+exclude = ["fixtures/**", "*.snap"]
+```
+
+The report names the exclusions, so a reviewer can see what was skipped.
+If a flagged line is a real credential, rotate it first and argue about
+the scanner second.
+
+## Claimed file "does not exist" but I created it
+
+Check the path you claimed: `--claim` paths are relative to the project
+root you passed to the checker, not to your shell's current directory.
+Also check case sensitivity on Linux CI versus a case-insensitive
+local filesystem — `Report.md` and `report.md` are the same file on
+some machines and different files on the runner.
+
+## Exit code 2 in CI
+
+Inconclusive in CI usually means the checkout has no diff to inspect
+(a clean tree after checkout) or no test command was found. Use the
+`--since <ref>` diff mode against the base branch so there is an actual
+change set, and pin `test_command` so detection is not left to chance.
+
+## The skill did not trigger
+
+Skills are picked up when a conversation starts. After installing,
+start a new Muse conversation so the skill list refreshes, then ask
+for the work again. If it still does not trigger, check the folder
+landed in your custom-skills directory with both `SKILL.md` and
+`skill.yaml` present.
