@@ -15,9 +15,10 @@ exclude = ["fixtures/**", "*.snap"]
 - `test_command` — the exact command the checker runs. Pin this when
   auto-detection would pick the wrong runner, or when tests need a
   wrapper (a Makefile target, a container, a specific interpreter).
-- `claim_files` — files every report must account for. Useful for
-  artefacts that are easy to forget: generated docs, a changelog, a
-  version file that must move with the code.
+- `claim_files` — regular files every report must account for, including
+  intentionally empty files. Use `--claim-nonempty report.csv` to require
+  at least one byte. This also strengthens a configured claim for the
+  same path. Check the format and data separately.
 - `exclude` — paths skipped by the added-line scan. Intended for
   fixtures and snapshots, not for hiding real findings. The report
   lists exclusions so the skip is visible to a reviewer.

@@ -45,6 +45,10 @@ Missing evidence gives PARTIALLY VERIFIED or INCONCLUSIVE (exit `2`).
 For example, `--no-run` skips the suite and returns `2` unless another
 check fails. Only VERIFIED supports reporting "done".
 
+Use `--claim` for a regular file (including an empty package marker)
+and `--claim-nonempty report.csv` for an output that must contain at
+least one byte. Check the data separately.
+
 Pin per-project defaults in `.nobluff.toml` at the project root
 (flags override it; `--claim` adds to `claim_files`):
 

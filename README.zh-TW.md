@@ -28,6 +28,10 @@ pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make）、摘要 g
 使用 `--no-run` 跳過測試時，若其他檢查未失敗，結束碼為 `2`。
 只有 `VERIFIED` 才能宣稱完成。
 
+`--claim` 會確認路徑指向一般檔案，允許空檔案。若輸出必須有資料，
+可用 `--claim-nonempty report.csv` 確認檔案至少有 1 位元組。
+資料格式與內容是否正確仍須另外驗證。
+
 專案可在根目錄用 `.nobluff.toml` 固定預設值（命令列旗標優先；
 `--claim` 是加到 `claim_files` 上）：
 

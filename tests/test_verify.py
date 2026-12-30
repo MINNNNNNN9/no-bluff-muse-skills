@@ -62,6 +62,33 @@ class TestVerify(unittest.TestCase):
             report = verify.verify(root, None, ["does_not_exist.py"])
             self.assertEqual(report["verdict"], "FAILED")
 
+    def test_claim_rejects_directory_but_allows_empty_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "__init__.py").touch()
+            report = verify.verify(root, None, ["__init__.py", "tests"])
+            self.assertEqual(report["checks"][0]["status"], "pass")
+            self.assertEqual(report["checks"][1]["status"], "fail")
+            self.assertIn("regular file", report["checks"][1]["detail"])
+            self.assertEqual(report["verdict"], "FAILED")
+
+    def test_nonempty_claim_strengthens_a_configured_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / ".nobluff.toml").write_text('claim_files = ["report.txt"]\n')
+            target = root / "report.txt"
+            target.touch()
+            cmd = [sys.executable, verify.__file__, str(root),
+                   "--claim-nonempty", "report.txt", "--claim-nonempty", "tests/test_sample.py"]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("file is empty", result.stdout)
+            self.assertEqual(result.stdout.count("report.txt"), 1)
+            target.write_text("result\n")
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("nonempty file: tests/test_sample.py", result.stdout)
+
     def test_secret_in_new_file_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_project(Path(tmp))

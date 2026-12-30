@@ -22,6 +22,8 @@
 
 - Run `python3 scripts/verify.py <project-root>` from this skill folder before you report completion on any coding task. Pass each file you claimed to create with `--claim`.
 
+- Use `--claim-nonempty` for outputs that must contain data. Check the contents separately when the claim depends on their meaning.
+
 - Read the verdict literally. Only `VERIFIED` lets you report done. For `FAILED`, fix the named check. For `PARTIALLY VERIFIED` or `INCONCLUSIVE` (exit 2), say what passed, what remains unverified and why. Using `--no-run` leaves test evidence missing.
 
 - Diff modes: default scans staged and unstaged changes plus untracked files. Use `--staged` before committing to scan only the index, and `--since <ref>` (e.g. `--since origin/main`) to scan committed branch changes (`git diff <ref>...HEAD`) during review. The secret/debug/TODO scan follows the selected mode. Outside a git repository the scan cannot run and the verdict is inconclusive, never verified.

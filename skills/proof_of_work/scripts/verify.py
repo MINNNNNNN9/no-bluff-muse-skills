@@ -15,6 +15,7 @@ or inconclusive (including skipped tests via --no-run).
 
 Usage:
     python3 verify.py [path] [--test-command "..."] [--claim FILE ...]
+                      [--claim-nonempty FILE ...]
                       [--no-run] [--json] [--timeout SECONDS]
                       [--staged | --since REF] [--config FILE]
 
@@ -47,6 +48,7 @@ import fnmatch
 import json
 import re
 import shlex
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -488,22 +490,41 @@ def _empty_suite_reason(output: str) -> str | None:
     return None
 
 
+def _file_check(path: Path, nonempty: bool) -> str:
+    """An empty string means the file meets the requested claim."""
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return "claimed file does not exist"
+    except (OSError, ValueError) as error:
+        return f"cannot inspect claimed file: {error}"
+    if not stat.S_ISREG(info.st_mode):
+        return "expected a regular file"
+    if nonempty and info.st_size == 0:
+        return "file is empty"
+    return ""
+
+
 def verify(root: Path, test_command: list[str] | None, claims: list[str],
            run_tests: bool = True, timeout: int = 600,
            staged: bool = False, since: str | None = None,
-           config_path: str | Path | None = None) -> dict:
+           config_path: str | Path | None = None,
+           nonempty_claims: list[str] | None = None) -> dict:
     config = load_config(root, config_path)
     # Config supplies defaults; explicit arguments win. Claims merge
     # (config first, de-duplicated) so --claim adds to, not replaces.
-    claims = list(dict.fromkeys([*config["claim_files"], *claims]))
+    nonempty_claims = nonempty_claims or []
+    claims = list(dict.fromkeys([*config["claim_files"], *claims, *nonempty_claims]))
     checks: list[dict] = []
 
     for claim in claims:
-        exists = (root / claim).exists()
+        nonempty = claim in nonempty_claims
+        label = "claimed nonempty file" if nonempty else "claimed file exists"
+        error = _file_check(root / claim, nonempty)
         checks.append({
-            "name": f"claimed file exists: {claim}",
-            "status": "pass" if exists else "fail",
-            "detail": "" if exists else "agent claimed this file but it is not on disk",
+            "name": f"{label}: {claim}",
+            "status": "fail" if error else "pass",
+            "detail": error,
         })
 
     diff = diff_summary(root, staged=staged, since=since)
@@ -626,6 +647,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--test-command", help="override detected test command")
     parser.add_argument("--claim", action="append", default=[],
                         help="file the agent claimed to create (repeatable)")
+    parser.add_argument("--claim-nonempty", action="append", default=[], metavar="FILE",
+                        help="require a regular file with at least one byte (repeatable)")
     parser.add_argument("--no-run", action="store_true",
                         help="skip tests (exit 2 unless another check fails)")
     parser.add_argument("--json", action="store_true", help="emit JSON")
@@ -652,7 +675,7 @@ def main(argv: list[str] | None = None) -> int:
         report = verify(root, command, args.claim,
                         run_tests=not args.no_run, timeout=args.timeout,
                         staged=args.staged, since=args.since,
-                        config_path=args.config)
+                        config_path=args.config, nonempty_claims=args.claim_nonempty)
     except (DiffError, ConfigError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
