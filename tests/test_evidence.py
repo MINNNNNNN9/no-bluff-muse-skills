@@ -52,3 +52,11 @@ class Evidence(unittest.TestCase):
     def test_mixed_without_config(self):
         self.test.write_text(self.test.read_text() + "def test_extra(): assert False\n")
         self.assertIn("-m pytest", self.cli().stdout)
+
+    def test_repeat_and_scope(self):
+        cmd = "python3 -c \"from pathlib import Path; p=Path('flag'); b=p.exists(); p.touch(); exit(int(b))\""
+        r = self.cli("--repeat", "2", "--test-command", cmd)
+        self.assertIn("UNSTABLE", r.stdout)
+        self.assertIn("flag", self.cli("--scope", "tests/**").stdout)
+        self.assertEqual(self.cli("--scope", "tests/**").returncode, 2)
+

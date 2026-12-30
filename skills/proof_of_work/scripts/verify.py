@@ -524,7 +524,8 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
            run_tests: bool = True, timeout: int = 600,
            staged: bool = False, since: str | None = None,
            config_path: str | Path | None = None,
-           nonempty_claims: list[str] | None = None) -> dict:
+           nonempty_claims: list[str] | None = None,
+           repeat: int = 1, scope: list[str] | None = None) -> dict:
     diff = diff_summary(root, staged=staged, since=since)
     with tempfile.TemporaryDirectory() as tmp:
         target = root
@@ -538,13 +539,13 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
             subprocess.run(["git", "checkout-index", "--all", f"--prefix={target}/"],
                            cwd=root, check=True, env=env)
         report = _verify(target, test_command, claims, run_tests, timeout,
-                         config_path, nonempty_claims, diff)
+                         config_path, nonempty_claims, diff, repeat, scope)
         report["root"] = str(root)
         return report
 
 
 def _verify(root, test_command, claims, run_tests, timeout, config_path,
-            nonempty_claims, diff):
+            nonempty_claims, diff, repeat, scope):
     config = load_config(root, config_path)
     # Config supplies defaults; explicit arguments win. Claims merge
     # (config first, de-duplicated) so --claim adds to, not replaces.
@@ -574,7 +575,13 @@ def _verify(root, test_command, claims, run_tests, timeout, config_path,
         checks.append({"name": "no new TODO/FIXME", "status": "warn",
                        "detail": f"{len(scan['new_todos'])} added"})
 
+    if scope:
+        paths = set(diff["changed_files"] + diff["untracked_files"])
+        outside = sorted(path for path in paths if not _is_excluded(path, scope))
+        checks.append({"name": "change scope", "status": "inconclusive" if outside else "pass",
+                       "detail": ", ".join(outside)})
     test_result = None
+    unstable = False
     if not run_tests:
         checks.append({"name": "test suite", "status": "inconclusive",
                        "detail": "skipped by --no-run"})
@@ -586,21 +593,23 @@ def _verify(root, test_command, claims, run_tests, timeout, config_path,
                            "detail": "no test command detected; pass --test-command"})
         else:
             try:
-                proc = run(command, root, timeout=timeout)
-                output = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
-                test_result = {
-                    "command": " ".join(command),
-                    "exit_code": proc.returncode,
-                    "output_tail": output[-15:],
-                }
-                status = "fail" if proc.returncode else "pass"
-                detail = f"exit code {proc.returncode}"
-                if proc.returncode == 0:
+                runs = []
+                for _ in range(repeat):
+                    proc = run(command, root, timeout=timeout)
                     reason = (_empty_suite_reason(proc.stderr)
                               or _empty_suite_reason(proc.stdout))
-                    if reason:
+                    runs.append({"exit_code": proc.returncode, "reason": reason})
+                codes = [r["exit_code"] for r in runs]
+                unstable = 0 in codes and any(codes)
+                output = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
+                test_result = {"command": shlex.join(command), "runs": runs,
+                               "exit_code": proc.returncode, "output_tail": output[-15:]}
+                status = "fail" if any(codes) else "pass"
+                detail = f"exit code {codes[0]}" if repeat == 1 else f"exit codes {codes}"
+                for result in runs:
+                    if result["reason"] and status == "pass":
                         status = "inconclusive"
-                        detail += f" ({reason})"
+                        detail += f" ({result['reason']})"
                 checks.append({"name": f"test suite: {' '.join(command)}",
                                "status": status, "detail": detail})
             except subprocess.TimeoutExpired:
@@ -624,7 +633,7 @@ def _verify(root, test_command, claims, run_tests, timeout, config_path,
     checks = file_checks + checks
     statuses = {check["status"] for check in checks}
     if "fail" in statuses:
-        verdict, exit_code = "FAILED", 1
+        verdict, exit_code = ("UNSTABLE" if unstable else "FAILED"), 1
     elif statuses <= {"inconclusive"} or (
             "inconclusive" in statuses and "pass" not in statuses):
         verdict, exit_code = "INCONCLUSIVE", 2
@@ -696,7 +705,11 @@ def main(argv: list[str] | None = None) -> int:
                       help="scan committed changes since REF (git diff REF...HEAD)")
     parser.add_argument("--config", metavar="FILE",
                         help="config file (default: <path>/.nobluff.toml if present)")
+    parser.add_argument("--repeat", type=int, default=1, help="number of test runs")
+    parser.add_argument("--scope", action="append", help="allowed change glob, repeatable")
     args = parser.parse_args(argv)
+    if args.repeat < 1:
+        parser.error("--repeat must be positive")
 
     root = Path(args.path).resolve()
     if not root.is_dir():
@@ -711,7 +724,8 @@ def main(argv: list[str] | None = None) -> int:
         report = verify(root, command, args.claim,
                         run_tests=not args.no_run, timeout=args.timeout,
                         staged=args.staged, since=args.since,
-                        config_path=args.config, nonempty_claims=args.claim_nonempty)
+                        config_path=args.config, nonempty_claims=args.claim_nonempty,
+                        repeat=args.repeat, scope=args.scope)
     except (DiffError, ConfigError, OSError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
