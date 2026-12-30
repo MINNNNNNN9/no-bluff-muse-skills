@@ -46,6 +46,8 @@ import argparse
 import ast
 import fnmatch
 import json
+import os
+import tempfile
 import re
 import shlex
 import stat
@@ -93,9 +95,11 @@ def git(root: Path, *args: str) -> str:
         # to files on disk) instead of C-style octal escapes.
         result = run(["git", "-c", "core.quotepath=false", *args],
                      root, timeout=30)
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return ""
-    return result.stdout if result.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired, UnicodeError) as error:
+        raise DiffError(str(error)) from error
+    if result.returncode:
+        raise DiffError(result.stderr.strip() or f"git {args[0]} failed")
+    return result.stdout
 
 
 def _json_scripts(path: Path) -> dict:
@@ -130,6 +134,17 @@ def _uses_pytest(root: Path) -> bool:
         except (OSError, UnicodeError):
             continue
         if re.search(rf"^\s*\[{section}\]\s*(?:[#;].*)?$", text, re.M):
+            return True
+    for path in (root / "tests").rglob("*.py"):
+        if not (path.name.startswith("test") or path.name.endswith("_test.py")):
+            continue
+        try:
+            tree = ast.parse(path.read_bytes())
+        except (SyntaxError, OSError):
+            continue
+        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+               and n.name.startswith(("test", "Test")) and
+               (not isinstance(n, ast.ClassDef) or not n.bases) for n in tree.body):
             return True
     return False
 
@@ -510,6 +525,26 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
            staged: bool = False, since: str | None = None,
            config_path: str | Path | None = None,
            nonempty_claims: list[str] | None = None) -> dict:
+    diff = diff_summary(root, staged=staged, since=since)
+    with tempfile.TemporaryDirectory() as tmp:
+        target = root
+        if run_tests and (staged or since):
+            target = Path(tmp) / "source"
+            target.mkdir()
+            env = os.environ.copy()
+            if since:
+                env["GIT_INDEX_FILE"] = str(Path(tmp) / "index")
+                subprocess.run(["git", "read-tree", "HEAD"], cwd=root, env=env, check=True)
+            subprocess.run(["git", "checkout-index", "--all", f"--prefix={target}/"],
+                           cwd=root, check=True, env=env)
+        report = _verify(target, test_command, claims, run_tests, timeout,
+                         config_path, nonempty_claims, diff)
+        report["root"] = str(root)
+        return report
+
+
+def _verify(root, test_command, claims, run_tests, timeout, config_path,
+            nonempty_claims, diff):
     config = load_config(root, config_path)
     # Config supplies defaults; explicit arguments win. Claims merge
     # (config first, de-duplicated) so --claim adds to, not replaces.
@@ -517,17 +552,6 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
     claims = list(dict.fromkeys([*config["claim_files"], *claims, *nonempty_claims]))
     checks: list[dict] = []
 
-    for claim in claims:
-        nonempty = claim in nonempty_claims
-        label = "claimed nonempty file" if nonempty else "claimed file exists"
-        error = _file_check(root / claim, nonempty)
-        checks.append({
-            "name": f"{label}: {claim}",
-            "status": "fail" if error else "pass",
-            "detail": error,
-        })
-
-    diff = diff_summary(root, staged=staged, since=since)
     scan = scan_added_lines(diff["added_lines"], config["exclude"])
     if scan["secrets"]:
         checks.append({"name": "no secrets in added lines", "status": "fail",
@@ -586,6 +610,18 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
                 checks.append({"name": "test suite", "status": "inconclusive",
                                "detail": f"command not available: {error.filename}"})
 
+    file_checks = []
+    for claim in claims:
+        nonempty = claim in nonempty_claims
+        label = "claimed nonempty file" if nonempty else "claimed file exists"
+        error = _file_check(root / claim, nonempty)
+        file_checks.append({
+            "name": f"{label}: {claim}",
+            "status": "fail" if error else "pass",
+            "detail": error,
+        })
+
+    checks = file_checks + checks
     statuses = {check["status"] for check in checks}
     if "fail" in statuses:
         verdict, exit_code = "FAILED", 1
@@ -676,7 +712,7 @@ def main(argv: list[str] | None = None) -> int:
                         run_tests=not args.no_run, timeout=args.timeout,
                         staged=args.staged, since=args.since,
                         config_path=args.config, nonempty_claims=args.claim_nonempty)
-    except (DiffError, ConfigError) as error:
+    except (DiffError, ConfigError, OSError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2, ensure_ascii=False) if args.json

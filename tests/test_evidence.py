@@ -1,0 +1,54 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/proof_of_work/scripts/verify.py"
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.com")
+        (self.root / "tests").mkdir()
+        self.test = self.root / "tests/test_total.py"
+        self.test.write_text("import unittest\nclass T(unittest.TestCase):\n"
+                             "    def test_total(self): self.assertTrue(True)\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), ".", *args],
+                              cwd=self.root, capture_output=True, text=True)
+
+    def test_no_merge_base(self):
+        other = self.git("commit-tree", "HEAD^{tree}", "-m", "unrelated")
+        self.assertEqual(self.cli("--since", other).returncode, 2)
+
+    def test_staged_only(self):
+        original = self.test.read_text()
+        self.test.write_text(original.replace("True)", "False)"))
+        self.git("add", ".")
+        self.test.write_text(original)
+        self.assertEqual(self.cli("--staged").returncode, 1)
+        self.assertEqual(self.cli("--since", "HEAD").returncode, 0)
+        self.assertEqual(self.test.read_text(), original)
+
+    def test_removed_claim(self):
+        (self.root / "result").touch()
+        r = self.cli("--claim", "result", "--test-command",
+                     'python3 -c "import os; os.unlink(\'result\')"')
+        self.assertEqual(r.returncode, 1)
+
+    def test_mixed_without_config(self):
+        self.test.write_text(self.test.read_text() + "def test_extra(): assert False\n")
+        self.assertIn("-m pytest", self.cli().stdout)
