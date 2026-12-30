@@ -23,7 +23,7 @@ instead of deleting it.
 - Tests run: <exact command>
 - Test result line: <quoted output, e.g. "Ran 12 tests ... OK">
 - Regression test added: <test name, or "none — why">
-- verify.py verdict: <VERIFIED / FAILED / INCONCLUSIVE + reason>
+- verify.py verdict: <VERIFIED / FAILED / PARTIALLY VERIFIED / INCONCLUSIVE + reason>
 - Diff reviewed: <files touched, anything reverted or justified>
 
 ## Unverified
@@ -40,7 +40,7 @@ Rules that keep the template honest:
 - Fill in "Claim" before the first edit. A claim written afterwards
   tends to describe whatever happened, not what was asked for.
 - Quote result lines; do not paraphrase them into "all good".
-- `INCONCLUSIVE` from verify.py goes in the report as-is, with the
+- `PARTIALLY VERIFIED` or `INCONCLUSIVE` goes in the report as-is, with the
   reason. It is not a pass with extra steps.
 - An empty "Unverified" section is itself a claim. Write "none" only
   when every line above has evidence attached.

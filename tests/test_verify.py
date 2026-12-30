@@ -62,6 +62,33 @@ class TestVerify(unittest.TestCase):
             report = verify.verify(root, None, ["does_not_exist.py"])
             self.assertEqual(report["verdict"], "FAILED")
 
+    def test_claim_rejects_directory_but_allows_empty_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / "__init__.py").touch()
+            report = verify.verify(root, None, ["__init__.py", "tests"])
+            self.assertEqual(report["checks"][0]["status"], "pass")
+            self.assertEqual(report["checks"][1]["status"], "fail")
+            self.assertIn("regular file", report["checks"][1]["detail"])
+            self.assertEqual(report["verdict"], "FAILED")
+
+    def test_nonempty_claim_strengthens_a_configured_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp))
+            (root / ".nobluff.toml").write_text('claim_files = ["report.txt"]\n')
+            target = root / "report.txt"
+            target.touch()
+            cmd = [sys.executable, verify.__file__, str(root),
+                   "--claim-nonempty", "report.txt", "--claim-nonempty", "tests/test_sample.py"]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("file is empty", result.stdout)
+            self.assertEqual(result.stdout.count("report.txt"), 1)
+            target.write_text("result\n")
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("nonempty file: tests/test_sample.py", result.stdout)
+
     def test_secret_in_new_file_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_project(Path(tmp))
@@ -79,6 +106,33 @@ class TestVerify(unittest.TestCase):
             self.assertEqual(report["verdict"], "VERIFIED")
             self.assertTrue(report["scan"]["debug_leftovers"])
 
+    def test_no_run_reports_missing_test_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp), test_body="self.fail()")
+            result = subprocess.run(
+                [sys.executable, verify.__file__, str(root), "--no-run"],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("PARTIALLY VERIFIED", result.stdout)
+            self.assertIn("skipped by --no-run", result.stdout)
+            report = verify.verify(root, None, [], run_tests=False)
+            self.assertIsNone(report["tests"])
+            self.assertIn({"name": "test suite", "status": "inconclusive",
+                           "detail": "skipped by --no-run"}, report["checks"])
+
+    def test_all_skipped_is_partial_but_a_real_pass_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(Path(tmp), test_body="self.skipTest('offline')")
+            report = verify.verify(root, None, [])
+            self.assertEqual(report["tests"]["exit_code"], 0)
+            self.assertEqual(report["verdict"], "PARTIALLY VERIFIED")
+            self.assertEqual(report["exit_code"], 2)
+            self.assertIn("skipped", report["checks"][-1]["detail"])
+            with (root / "tests/test_sample.py").open("a") as tests:
+                tests.write("\n    def test_real(self):\n        self.assertEqual(2 + 2, 4)\n")
+            report = verify.verify(root, None, [])
+            self.assertEqual(report["verdict"], "VERIFIED")
+
     def test_inconclusive_without_test_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -94,6 +148,29 @@ class TestVerify(unittest.TestCase):
             self.assertIn("unittest", command)
 
 
+class TestPythonSummaries(unittest.TestCase):
+    def test_unittest_zero_and_skipped(self):
+        for summary in ("Ran 0 tests in 0.000s\n\nOK",
+                        "Ran 2 tests in 0.001s\n\nOK (skipped=2)"):
+            self.assertTrue(verify._empty_suite_reason(summary))
+        self.assertIsNone(verify._empty_suite_reason(
+            "Ran 2 tests in 0.001s\n\nOK (skipped=1)"))
+
+    def test_pytest_skips_with_warnings_and_colour(self):
+        for summary in ("1 skipped in 0.02s",
+                        "=== \033[33m2 skipped\033[0m, 1 warning in 0.34s ===",
+                        "1 deselected, 2 skipped in 1.21s",
+                        "no tests ran in 0.01s"):
+            with self.subTest(summary=summary):
+                self.assertTrue(verify._empty_suite_reason(summary))
+
+    def test_mixed_or_unrelated_output_does_not_trigger(self):
+        for summary in ("1 passed, 1 skipped in 0.01s",
+                        "1 skipped in 0.02s\n1 passed in 0.02s",
+                        "a diagnostic about 1 skipped in 1.23s", ""):
+            self.assertIsNone(verify._empty_suite_reason(summary))
+
+
 class TestDetectTestCommand(unittest.TestCase):
     def detect(self, files):
         with tempfile.TemporaryDirectory() as tmp:
@@ -106,6 +183,29 @@ class TestDetectTestCommand(unittest.TestCase):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(body, encoding="utf-8")
             return verify.detect_test_command(root)
+
+    def test_pytest_markers_win_over_unittest_discovery(self):
+        for name, body in (
+            ("pytest.ini", "[pytest]\n"),
+            (".pytest.ini", ""),
+            ("pytest.toml", ""),
+            (".pytest.toml", ""),
+            ("pyproject.toml", "[tool.pytest.ini_options] # pytest\n"),
+            ("pyproject.toml", "[tool.pytest]\n"),
+            ("tox.ini", "[tox]\n[pytest]\n"),
+            ("setup.cfg", "[tool:pytest]\n"),
+            ("tests/conftest.py", ""),
+            ("conftest.py", ""),
+        ):
+            with self.subTest(name=name, body=body):
+                self.assertEqual(self.detect({"tests": None, name: body}),
+                                 [sys.executable, "-m", "pytest", "-q"])
+
+    def test_unrelated_config_keeps_unittest_discovery(self):
+        command = self.detect({"tests": None, "pyproject.toml": "[tool.black]\n",
+                               "tox.ini": "[tox]\n", "setup.cfg": "[metadata]\n"})
+        self.assertEqual(command, [sys.executable, "-m", "unittest",
+                                   "discover", "-s", "tests"])
 
     def test_maven_and_gradle(self):
         self.assertEqual(self.detect({"pom.xml": "<project/>"}),

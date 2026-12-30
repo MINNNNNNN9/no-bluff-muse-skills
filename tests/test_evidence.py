@@ -1,0 +1,128 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/proof_of_work/scripts/verify.py"
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.com")
+        (self.root / "tests").mkdir()
+        self.test = self.root / "tests/test_total.py"
+        self.test.write_text("import unittest\nclass T(unittest.TestCase):\n"
+                             "    def test_total(self): self.assertTrue(True)\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), ".", *args],
+                              cwd=self.root, capture_output=True, text=True)
+
+    def test_no_merge_base(self):
+        other = self.git("commit-tree", "HEAD^{tree}", "-m", "unrelated")
+        self.assertEqual(self.cli("--since", other).returncode, 2)
+
+    def test_staged_only(self):
+        original = self.test.read_text()
+        self.test.write_text(original.replace("True)", "False)"))
+        self.git("add", ".")
+        self.test.write_text(original)
+        self.assertEqual(self.cli("--staged").returncode, 1)
+        self.assertEqual(self.cli("--since", "HEAD").returncode, 0)
+        self.assertEqual(self.test.read_text(), original)
+
+    def test_removed_claim(self):
+        (self.root / "result").touch()
+        r = self.cli("--claim", "result", "--test-command",
+                     'python3 -c "import os; os.unlink(\'result\')"')
+        self.assertEqual(r.returncode, 1)
+
+    def test_mixed_without_config(self):
+        self.test.write_text(self.test.read_text() + "def test_extra(): assert False\n")
+        self.assertIn("-m pytest", self.cli().stdout)
+
+    def test_repeat_and_scope(self):
+        cmd = "python3 -c \"from pathlib import Path; p=Path('flag'); b=p.exists(); p.touch(); exit(int(b))\""
+        r = self.cli("--repeat", "2", "--test-command", cmd)
+        self.assertIn("UNSTABLE", r.stdout)
+        self.assertIn("flag", self.cli("--scope", "tests/**").stdout)
+        self.assertEqual(self.cli("--scope", "tests/**").returncode, 2)
+
+    def test_snapshot(self):
+        r = self.cli("--snapshot", "proof.json", "--handoff")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.root / ".nobluff/handoff.md").exists())
+        self.assertEqual(self.cli("--check-snapshot", "proof.json").returncode, 0)
+        self.test.write_text("# changed")
+        self.assertIn("STALE", self.cli("--check-snapshot", "proof.json").stdout)
+
+    def test_experiments(self):
+        script = SCRIPT.with_name("experiment.py")
+        def experiment(*args):
+            return subprocess.run([sys.executable, str(script), "--suite",
+                                   "python3 -m unittest discover -s tests", *args],
+                                  cwd=self.root, text=True, capture_output=True)
+        target = self.root / "app.py"
+        target.write_text("ok = 2 == 3\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "bug")
+        target.write_text("ok = 2 == 2\n")
+        (self.root / "tests/test_app.py").write_text(
+            "import unittest, app\nclass T(unittest.TestCase):\n"
+            "    def test_ok(self): self.assertTrue(app.ok, 'wrong value')\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "fix")
+        args = ["fix", "--base", "HEAD~", "--test", "tests/test_app.py",
+                "--reproduce", "python3 -m unittest discover -s tests"]
+        r = experiment(*args, "--expect", "wrong value")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(experiment(*args, "--expect", "different").returncode, 2)
+        r = experiment("mutate", "app.py")
+        self.assertEqual(json.loads(r.stdout)["score"], 1)
+        self.assertEqual(target.read_text(), "ok = 2 == 2\n")
+
+    def test_npm(self):
+        def review():
+            return subprocess.run([sys.executable, str(SCRIPT.with_name("dependencies.py")),
+                                   "--base", "HEAD"], cwd=self.root, text=True, capture_output=True)
+        manifest = {"dependencies": {"demo": "1.0"}, "scripts": {"postinstall": "echo hello"}}
+        (self.root / "package.json").write_text(json.dumps(manifest))
+        self.assertEqual(review().returncode, 1)
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": {"": manifest}}))
+        r = review()
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(json.loads(r.stdout)["install_hooks"], ["postinstall"])
+        self.git("add", ".")
+        self.git("commit", "-qm", "manifest")
+        self.assertEqual(review().returncode, 0)
+
+    def test_action(self):
+        import os
+        def action(strict):
+            env = dict(os.environ, NB_BASE="HEAD~", NB_COMMAND="", NB_COMPARE="true",
+                       NB_INTEGRITY="true", NB_BEFORE="old.xml", NB_AFTER="new.xml",
+                       NB_STRICT=strict)
+            return subprocess.run([sys.executable, str(SCRIPT.parents[3] / "tools/action.py")],
+                                  cwd=self.root, env=env, text=True, capture_output=True)
+        self.test.write_text(self.test.read_text().replace("True)", "1)"))
+        self.git("commit", "-qam", "edit assertion")
+        for name in ("old.xml", "new.xml"):
+            (self.root / name).write_text('<testsuite><testcase name="a"/></testsuite>')
+        result = action("true")
+        self.assertIn("assertion", result.stdout)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(action("false").returncode, 0)
+        (self.root / "new.xml").write_text('<testsuite><testcase name="a"><failure/></testcase></testsuite>')
+        self.assertEqual(action("false").returncode, 1)

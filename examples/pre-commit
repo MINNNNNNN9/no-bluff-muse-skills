@@ -14,13 +14,11 @@
 # copied into another project):
 #   NOBLUFF_VERIFY=/path/to/skills/proof_of_work/scripts/verify.py
 #
-# Exit-code policy (verify.py: 0 verified, 1 failed, 2 inconclusive):
+# Exit-code policy:
 #   0  commit proceeds
 #   1  commit is blocked; fix the named check
-#   2  commit proceeds with a warning, unless NOBLUFF_STRICT=1,
-#      in which case inconclusive blocks too. Inconclusive means
-#      nothing could be checked (e.g. no test command found) — it is
-#      never silently treated as verified.
+#   2  partial or inconclusive evidence triggers a warning and
+#      blocks only when NOBLUFF_STRICT=1
 # A missing verify.py also blocks: a check that never ran must not
 # look like a check that passed.
 
@@ -44,12 +42,12 @@ case "$status" in
         exit 1
         ;;
     2)
+        echo "no-bluff: INCONCLUSIVE or PARTIALLY VERIFIED. Check the report above." >&2
         if [ "${NOBLUFF_STRICT:-0}" = "1" ]; then
-            echo "no-bluff: verification INCONCLUSIVE and NOBLUFF_STRICT=1; commit blocked." >&2
+            echo "no-bluff: NOBLUFF_STRICT=1 blocks this commit." >&2
             exit 1
         fi
-        echo "no-bluff: verification INCONCLUSIVE; nothing was checked." >&2
-        echo "no-bluff: set NOBLUFF_STRICT=1 to block on inconclusive too." >&2
+        echo "no-bluff: set NOBLUFF_STRICT=1 to require full verification." >&2
         exit 0
         ;;
     *)

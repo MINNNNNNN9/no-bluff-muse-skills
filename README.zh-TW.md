@@ -24,8 +24,18 @@ python3 skills/proof_of_work/scripts/verify.py /path/to/project --claim new_file
 檢查器會自動偵測並執行測試指令（npm / cargo / go / unittest /
 pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make）、摘要 git diff、掃描新增行裡的密鑰、debug 殘留與
 新的 TODO，並確認宣稱建立的檔案真的存在。結束碼：`0` 已驗證、
-`1` 失敗、`2` 無法判定。不是 `VERIFIED` 就不准說完成，
-除非明說哪裡沒查到。
+`1` 失敗、`2` 部分驗證（PARTIALLY VERIFIED）或無法判定（INCONCLUSIVE）。
+使用 `--no-run` 跳過測試時，若其他檢查未失敗，結束碼為 `2`。
+只有 `VERIFIED` 才能宣稱完成。
+
+`--claim` 會確認路徑指向一般檔案，允許空檔案。若輸出必須有資料，
+可用 `--claim-nonempty report.csv` 確認檔案至少有 1 位元組。
+資料格式與內容是否正確仍須另外驗證。
+
+若兩次測試都有 JUnit XML 報告，可執行
+`python3 skills/proof_of_work/scripts/compare_tests.py before.xml after.xml`。
+工具會依測試名稱列出新增或持續的失敗、恢復通過、消失和新跳過的案例。
+詳見[比對指南](skills/proof_of_work/references/test-comparison.md)。
 
 專案可在根目錄用 `.nobluff.toml` 固定預設值（命令列旗標優先；
 `--claim` 是加到 `claim_files` 上）：
@@ -46,11 +56,22 @@ exclude = ["fixtures/**", "*.snap"]  # 掃描時跳過的路徑
 風格），附檔案與行號、修正方向，最後給明確結論，
 並列出沒有 review 的部分。
 
+可[比對兩版 Python 測試檔](skills/evidence_code_review/references/test-review.md)，
+找出消失的測試、變動的斷言與新增的跳過標記。工具只解析原始碼，
+列出的行號供審查者查證，仍須重現問題才能認定缺陷。
+
 ### root_cause_debugging — 用假設，不用感覺
 
 先讓失敗穩定重現，寫下互相競爭的假設，優先跑最能推翻自己
 假設的檢查，bisect 歷史、輸入與程式路徑，修根因不修症狀，
 最後用回歸測試守住。
+
+## 驗證變更
+
+[驗證指南](skills/proof_of_work/references/verification-workflows.md) 包含暫存區測試、
+重複執行、範圍檢查、證據快照、交接、修復前後比對、Python 變異測試和 npm 依賴審查。
+另有 [GitHub Action](docs/github-action.md) 和 [12 項驗證挑戰](evals/CHALLENGE.md)。
+重跑結果不一致時回報 UNSTABLE，快照過期時回報 STALE，兩者都需要重新查證。
 
 ## 安裝
 

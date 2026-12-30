@@ -14,6 +14,27 @@ test_command = "make -C backend test"
 Then re-run the checker and confirm the report names your command.
 A green result from a command you did not expect is not evidence.
 
+## Python discovery misses tests
+
+For Python projects, the checker prefers pytest when it finds a pytest
+configuration file, a pytest section in pyproject.toml, tox.ini or
+setup.cfg, or conftest.py at the root or directly under tests/.
+Without these clues a tests/ directory selects unittest discovery,
+which skips free-standing pytest functions. For mixed suites without
+these markers, install pytest in the active environment and pin
+`test_command = "python3 -m pytest -q"` in `.nobluff.toml`.
+
+## Test command exited 0 but the report is partial
+
+The checker looks for standard unittest and pytest summaries at the end
+of stdout or stderr. A summary showing zero tests or only skipped tests
+leaves behaviour unverified. The report preserves the runner's exit
+code. A nonzero runner exit still fails the check.
+
+Keep the summary visible (use pytest -q instead of -qq). Custom output
+formats and other test runners still rely on the command's exit code.
+Check the selected tests and skip reasons before reporting coverage.
+
 ## The secret scan flags a fixture
 
 Test fixtures with fake credentials are the usual false positive.
@@ -37,10 +58,10 @@ some machines and different files on the runner.
 
 ## Exit code 2 in CI
 
-Inconclusive in CI usually means the checkout has no diff to inspect
-(a clean tree after checkout) or no test command was found. Use the
-`--since <ref>` diff mode against the base branch so there is an actual
-change set, and pin `test_command` so detection is not left to chance.
+Read each inconclusive check. Remove `--no-run` to run tests, pin
+`test_command` if detection failed, or check the scan's diagnostic.
+A clean working tree alone does not cause exit code 2. Use
+`--since <ref>` to inspect committed changes against the base branch.
 
 ## The skill did not trigger
 

@@ -10,11 +10,12 @@ claim against the working tree:
 * verifies that files the agent claimed to create actually exist,
 * emits a Markdown or JSON report and a meaningful exit code.
 
-Exit codes: 0 = verified, 1 = failed checks, 2 = inconclusive
-(no test command found and nothing else could be checked).
+Exit codes: 0 = verified, 1 = failed checks, 2 = partially verified
+or inconclusive (including skipped tests via --no-run).
 
 Usage:
     python3 verify.py [path] [--test-command "..."] [--claim FILE ...]
+                      [--claim-nonempty FILE ...]
                       [--no-run] [--json] [--timeout SECONDS]
                       [--staged | --since REF] [--config FILE]
 
@@ -45,8 +46,14 @@ import argparse
 import ast
 import fnmatch
 import json
+import hashlib
+import platform
+from datetime import datetime, timezone
+import os
+import tempfile
 import re
 import shlex
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -91,9 +98,11 @@ def git(root: Path, *args: str) -> str:
         # to files on disk) instead of C-style octal escapes.
         result = run(["git", "-c", "core.quotepath=false", *args],
                      root, timeout=30)
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return ""
-    return result.stdout if result.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired, UnicodeError) as error:
+        raise DiffError(str(error)) from error
+    if result.returncode:
+        raise DiffError(result.stderr.strip() or f"git {args[0]} failed")
+    return result.stdout
 
 
 def _json_scripts(path: Path) -> dict:
@@ -111,6 +120,38 @@ def _json_scripts(path: Path) -> dict:
     return scripts if isinstance(scripts, dict) else {}
 
 
+def _uses_pytest(root: Path) -> bool:
+    """Look for pytest-specific files or sections, even in mixed suites."""
+    if any((root / name).is_file() for name in (
+        "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml",
+        "conftest.py", "tests/conftest.py",
+    )):
+        return True
+    for name, section in (
+        ("pyproject.toml", r"tool\.pytest(?:\.ini_options)?"),
+        ("tox.ini", "pytest"),
+        ("setup.cfg", "tool:pytest"),
+    ):
+        try:
+            text = (root / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        if re.search(rf"^\s*\[{section}\]\s*(?:[#;].*)?$", text, re.M):
+            return True
+    for path in (root / "tests").rglob("*.py"):
+        if not (path.name.startswith("test") or path.name.endswith("_test.py")):
+            continue
+        try:
+            tree = ast.parse(path.read_bytes())
+        except (SyntaxError, OSError):
+            continue
+        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+               and n.name.startswith(("test", "Test")) and
+               (not isinstance(n, ast.ClassDef) or not n.bases) for n in tree.body):
+            return True
+    return False
+
+
 def detect_test_command(root: Path) -> list[str] | None:
     """Best-effort detection, in the order a human would try."""
     package_json = root / "package.json"
@@ -123,11 +164,12 @@ def detect_test_command(root: Path) -> list[str] | None:
         return ["cargo", "test", "--quiet"]
     if (root / "go.mod").exists():
         return ["go", "test", "./..."]
-    if (root / "pyproject.toml").exists() or (root / "pytest.ini").exists() \
-            or (root / "tests").is_dir():
-        # Prefer unittest: it needs no third-party install to be truthful.
-        if (root / "tests").is_dir():
-            return [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+    # unittest discovery silently omits pytest's module-level test functions.
+    if _uses_pytest(root):
+        return [sys.executable, "-m", "pytest", "-q"]
+    if (root / "tests").is_dir():
+        return [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+    if (root / "pyproject.toml").is_file():
         return [sys.executable, "-m", "pytest", "-q"]
     # Java / Kotlin: Maven, then Gradle (wrapper preferred when present,
     # since it pins the version the project actually builds with).
@@ -438,25 +480,82 @@ def scan_added_lines(added_lines: list[tuple[str, str]],
             "new_todos": dedupe(todos)}
 
 
+def _empty_suite_reason(output: str) -> str | None:
+    """Recognise explicit zero/all-skipped summaries, not arbitrary log lines."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", output).strip()
+    # Older unittest versions can exit 0 even when discovery finds nothing.
+    match = re.search(
+        r"^Ran (\d+) tests? in [\d.]+s\s+OK(?: \(skipped=(\d+)\))?\Z", text, re.M)
+    if match:
+        total, skipped = map(int, match.groups("0"))
+        if total == 0:
+            return "unittest ran zero tests"
+        if skipped == total:
+            return "unittest reported only skipped tests"
+        return None
+
+    # pytest prints the counts on the last line, optionally between '=' bars.
+    last = text.rpartition("\n")[2].strip("= ")
+    match = re.fullmatch(r"(.+) in [\d.]+s(?: \([\d:]+\))?", last)
+    if match:
+        counts = match[1].split(", ")
+        if counts == ["no tests ran"]:
+            return "pytest ran zero tests"
+        if (any(re.fullmatch(r"[1-9]\d* skipped", item) for item in counts)
+                and all(re.fullmatch(r"\d+ (skipped|deselected|warnings?)", item)
+                        for item in counts)):
+            return "pytest reported only skipped tests"
+    return None
+
+
+def _file_check(path: Path, nonempty: bool) -> str:
+    """An empty string means the file meets the requested claim."""
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return "claimed file does not exist"
+    except (OSError, ValueError) as error:
+        return f"cannot inspect claimed file: {error}"
+    if not stat.S_ISREG(info.st_mode):
+        return "expected a regular file"
+    if nonempty and info.st_size == 0:
+        return "file is empty"
+    return ""
+
+
 def verify(root: Path, test_command: list[str] | None, claims: list[str],
            run_tests: bool = True, timeout: int = 600,
            staged: bool = False, since: str | None = None,
-           config_path: str | Path | None = None) -> dict:
+           config_path: str | Path | None = None,
+           nonempty_claims: list[str] | None = None,
+           repeat: int = 1, scope: list[str] | None = None) -> dict:
+    diff = diff_summary(root, staged=staged, since=since)
+    with tempfile.TemporaryDirectory() as tmp:
+        target = root
+        if run_tests and (staged or since):
+            target = Path(tmp) / "source"
+            target.mkdir()
+            env = os.environ.copy()
+            if since:
+                env["GIT_INDEX_FILE"] = str(Path(tmp) / "index")
+                subprocess.run(["git", "read-tree", "HEAD"], cwd=root, env=env, check=True)
+            subprocess.run(["git", "checkout-index", "--all", f"--prefix={target}/"],
+                           cwd=root, check=True, env=env)
+        report = _verify(target, test_command, claims, run_tests, timeout,
+                         config_path, nonempty_claims, diff, repeat, scope)
+        report["root"] = str(root)
+        return report
+
+
+def _verify(root, test_command, claims, run_tests, timeout, config_path,
+            nonempty_claims, diff, repeat, scope):
     config = load_config(root, config_path)
     # Config supplies defaults; explicit arguments win. Claims merge
     # (config first, de-duplicated) so --claim adds to, not replaces.
-    claims = list(dict.fromkeys([*config["claim_files"], *claims]))
+    nonempty_claims = nonempty_claims or []
+    claims = list(dict.fromkeys([*config["claim_files"], *claims, *nonempty_claims]))
     checks: list[dict] = []
 
-    for claim in claims:
-        exists = (root / claim).exists()
-        checks.append({
-            "name": f"claimed file exists: {claim}",
-            "status": "pass" if exists else "fail",
-            "detail": "" if exists else "agent claimed this file but it is not on disk",
-        })
-
-    diff = diff_summary(root, staged=staged, since=since)
     scan = scan_added_lines(diff["added_lines"], config["exclude"])
     if scan["secrets"]:
         checks.append({"name": "no secrets in added lines", "status": "fail",
@@ -479,8 +578,17 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
         checks.append({"name": "no new TODO/FIXME", "status": "warn",
                        "detail": f"{len(scan['new_todos'])} added"})
 
+    if scope:
+        paths = set(diff["changed_files"] + diff["untracked_files"])
+        outside = sorted(path for path in paths if not _is_excluded(path, scope))
+        checks.append({"name": "change scope", "status": "inconclusive" if outside else "pass",
+                       "detail": ", ".join(outside)})
     test_result = None
-    if run_tests:
+    unstable = False
+    if not run_tests:
+        checks.append({"name": "test suite", "status": "inconclusive",
+                       "detail": "skipped by --no-run"})
+    else:
         command = test_command or config["test_command"] \
             or detect_test_command(root)
         if command is None:
@@ -488,18 +596,25 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
                            "detail": "no test command detected; pass --test-command"})
         else:
             try:
-                proc = run(command, root, timeout=timeout)
-                output = (proc.stdout + proc.stderr).strip().splitlines()
-                test_result = {
-                    "command": " ".join(command),
-                    "exit_code": proc.returncode,
-                    "output_tail": output[-15:],
-                }
-                checks.append({
-                    "name": f"test suite: {' '.join(command)}",
-                    "status": "pass" if proc.returncode == 0 else "fail",
-                    "detail": f"exit code {proc.returncode}",
-                })
+                runs = []
+                for _ in range(repeat):
+                    proc = run(command, root, timeout=timeout)
+                    reason = (_empty_suite_reason(proc.stderr)
+                              or _empty_suite_reason(proc.stdout))
+                    runs.append({"exit_code": proc.returncode, "reason": reason})
+                codes = [r["exit_code"] for r in runs]
+                unstable = 0 in codes and any(codes)
+                output = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
+                test_result = {"command": shlex.join(command), "runs": runs,
+                               "exit_code": proc.returncode, "output_tail": output[-15:]}
+                status = "fail" if any(codes) else "pass"
+                detail = f"exit code {codes[0]}" if repeat == 1 else f"exit codes {codes}"
+                for result in runs:
+                    if result["reason"] and status == "pass":
+                        status = "inconclusive"
+                        detail += f" ({result['reason']})"
+                checks.append({"name": f"test suite: {' '.join(command)}",
+                               "status": status, "detail": detail})
             except subprocess.TimeoutExpired:
                 checks.append({"name": "test suite", "status": "fail",
                                "detail": f"timed out after {timeout}s"})
@@ -507,9 +622,21 @@ def verify(root: Path, test_command: list[str] | None, claims: list[str],
                 checks.append({"name": "test suite", "status": "inconclusive",
                                "detail": f"command not available: {error.filename}"})
 
+    file_checks = []
+    for claim in claims:
+        nonempty = claim in nonempty_claims
+        label = "claimed nonempty file" if nonempty else "claimed file exists"
+        error = _file_check(root / claim, nonempty)
+        file_checks.append({
+            "name": f"{label}: {claim}",
+            "status": "fail" if error else "pass",
+            "detail": error,
+        })
+
+    checks = file_checks + checks
     statuses = {check["status"] for check in checks}
     if "fail" in statuses:
-        verdict, exit_code = "FAILED", 1
+        verdict, exit_code = ("UNSTABLE" if unstable else "FAILED"), 1
     elif statuses <= {"inconclusive"} or (
             "inconclusive" in statuses and "pass" not in statuses):
         verdict, exit_code = "INCONCLUSIVE", 2
@@ -562,13 +689,61 @@ def render_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def fingerprint(root, output):
+    """Hash visible project inputs, including path names, modes and index."""
+    digest = hashlib.sha256()
+    tracked = set(_git_names(root, "ls-files", "--cached"))
+    untracked = set(_git_names(root, "ls-files", "--others", "--exclude-standard"))
+    digest.update(git(root, "ls-files", "--stage", "-z").encode())
+    for name in sorted(tracked | untracked):
+        path = root / name
+        if name not in tracked and (path == output or name == ".nobluff/handoff.md"
+                                    or "__pycache__" in path.parts):
+            continue
+        digest.update(os.fsencode(name) + b"\0")
+        if path.is_symlink():
+            data = os.fsencode(os.readlink(path))
+        elif not path.exists():
+            digest.update(b"missing\0")
+            continue
+        elif path.is_file():
+            data = path.read_bytes()
+        else:
+            raise DiffError(f"unsupported snapshot input: {name}")
+        digest.update(str(path.lstat().st_mode).encode() + b"\0")
+        digest.update(hashlib.sha256(data).digest())
+    return {"head": git(root, "rev-parse", "HEAD").strip(),
+            "sha256": digest.hexdigest(), "python": sys.version,
+            "platform": platform.platform()}
+
+
+def handoff(root, report):
+    target = root / ".nobluff/handoff.md"
+    if target.parent.is_symlink() or target.is_symlink():
+        raise DiffError("refusing symlinked handoff path")
+    target.parent.mkdir(exist_ok=True)
+    lines = ["# " + report["verdict"]]
+    for title, statuses in (("Verified checks", {"pass"}), ("Unverified", {"inconclusive", "warn"}),
+                            ("Known failures", {"fail"})):
+        lines.append("\n## " + title)
+        for c in report["checks"]:
+            if c["status"] in statuses:
+                lines.append(f"- {c['name']} {c['detail']}")
+    lines.extend(["\n## Next action", "Review the diff." if not report["exit_code"]
+                  else "Resolve missing evidence and failures, then rerun verification."])
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", nargs="?", default=".", help="project root")
     parser.add_argument("--test-command", help="override detected test command")
     parser.add_argument("--claim", action="append", default=[],
                         help="file the agent claimed to create (repeatable)")
-    parser.add_argument("--no-run", action="store_true", help="skip running tests")
+    parser.add_argument("--claim-nonempty", action="append", default=[], metavar="FILE",
+                        help="require a regular file with at least one byte (repeatable)")
+    parser.add_argument("--no-run", action="store_true",
+                        help="skip tests (exit 2 unless another check fails)")
     parser.add_argument("--json", action="store_true", help="emit JSON")
     parser.add_argument("--timeout", type=int, default=600)
     mode = parser.add_mutually_exclusive_group()
@@ -578,7 +753,17 @@ def main(argv: list[str] | None = None) -> int:
                       help="scan committed changes since REF (git diff REF...HEAD)")
     parser.add_argument("--config", metavar="FILE",
                         help="config file (default: <path>/.nobluff.toml if present)")
+    parser.add_argument("--repeat", type=int, default=1, help="number of test runs")
+    parser.add_argument("--scope", action="append", help="allowed change glob, repeatable")
+    evidence = parser.add_mutually_exclusive_group()
+    evidence.add_argument("--snapshot", type=Path, help="save new worktree evidence JSON")
+    evidence.add_argument("--check-snapshot", type=Path, help="check saved evidence freshness")
+    parser.add_argument("--handoff", action="store_true", help="write .nobluff/handoff.md")
     args = parser.parse_args(argv)
+    if (args.snapshot or args.check_snapshot) and (args.staged or args.since):
+        parser.error("snapshots require worktree mode")
+    if args.repeat < 1:
+        parser.error("--repeat must be positive")
 
     root = Path(args.path).resolve()
     if not root.is_dir():
@@ -590,11 +775,35 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: --test-command does not parse: {error}", file=sys.stderr)
         return 2
     try:
+        output = args.snapshot or args.check_snapshot
+        if output:
+            output = output.absolute()
+            before = fingerprint(root, output)
+            if args.check_snapshot:
+                saved = json.loads(output.read_text(encoding="utf-8"))
+                fresh = (isinstance(saved, dict) and saved.get("inputs") == before
+                         and saved.get("verdict") == "VERIFIED")
+                result = {"verdict": "CURRENT" if fresh else "STALE", "exit_code": 0 if fresh else 2}
+                sys.stdout.write((json.dumps(result) if args.json else result["verdict"]) + "\n")
+                return result["exit_code"]
         report = verify(root, command, args.claim,
                         run_tests=not args.no_run, timeout=args.timeout,
                         staged=args.staged, since=args.since,
-                        config_path=args.config)
-    except (DiffError, ConfigError) as error:
+                        config_path=args.config, nonempty_claims=args.claim_nonempty,
+                        repeat=args.repeat, scope=args.scope)
+        if args.snapshot:
+            report["inputs"] = before
+            report["timestamp"] = datetime.now(timezone.utc).isoformat()
+            if before != fingerprint(root, output):
+                report["checks"].append({"name": "stable inputs", "status": "inconclusive",
+                                         "detail": "inputs changed during verification"})
+                if report["exit_code"] != 1:
+                    report.update(verdict="STALE", exit_code=2)
+            with output.open("x", encoding="utf-8") as f:
+                json.dump(report, f, indent=2)
+        if args.handoff:
+            handoff(root, report)
+    except (DiffError, ConfigError, OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2, ensure_ascii=False) if args.json

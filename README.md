@@ -40,9 +40,19 @@ Changed: 2 file(s), untracked: 1 file(s)
 The checker detects the test command (npm / cargo / go / unittest /
 pytest / Maven / Gradle / RSpec / Rake / PHPUnit / Composer / make), runs it, summarises the git diff, scans added lines
 for secrets, debug leftovers, and new TODOs, and verifies claimed
-files exist. Exit codes: `0` verified, `1` failed, `2` inconclusive —
-and the skill forbids reporting "done" on anything but `VERIFIED`
-without saying what could not be checked.
+files exist. Exit code `0` means VERIFIED and `1` means FAILED.
+Missing evidence gives PARTIALLY VERIFIED or INCONCLUSIVE (exit `2`).
+For example, `--no-run` skips the suite and returns `2` unless another
+check fails. Only VERIFIED supports reporting "done".
+
+Use `--claim` for a regular file (including an empty package marker)
+and `--claim-nonempty report.csv` for an output that must contain at
+least one byte. Check the data separately.
+
+Compare two JUnit XML reports with
+`python3 skills/proof_of_work/scripts/compare_tests.py before.xml after.xml`.
+It lists new and persistent failures, recoveries, missing cases and new
+skips by name. See the [comparison guide](skills/proof_of_work/references/test-comparison.md).
 
 Pin per-project defaults in `.nobluff.toml` at the project root
 (flags override it; `--claim` adds to `claim_files`):
@@ -67,12 +77,24 @@ explicit verdict plus what was *not* reviewed. Pull-request mode
 pins the head SHA, drafts the review locally, and posts nothing
 until the user approves the exact text for that specific PR.
 
+For Python tests, [review two source versions](skills/evidence_code_review/references/test-review.md)
+to locate removed tests, changed assertions and new skip markers.
+The helper parses both files without importing them.
+
 ### 🧭 root_cause_debugging — hypotheses, not vibes
 
 Reproduce on demand, write down competing hypotheses, run the check
 most likely to prove your favourite one wrong, bisect history / input /
 code path, fix the cause instead of the symptom, and guard it with a
 regression test.
+
+## Verify a change
+
+[Verification workflows](skills/proof_of_work/references/verification-workflows.md)
+cover staged exports, repeated runs, scope checks, evidence snapshots,
+handoffs, before/after reproductions, Python mutation testing and npm review.
+Use the [composite GitHub Action](docs/github-action.md) in CI or run
+the [verifier challenge](evals/CHALLENGE.md) locally.
 
 ## Install
 
@@ -103,7 +125,7 @@ This repo holds itself to its own standard:
 
 - `python3 tools/lint_skills.py` validates every skill against the
   Muse skill format (metadata, structure, no placeholders, no secrets).
-- `python3 -m unittest discover -s tests` — 53 tests covering the
+- `python3 -m unittest discover -s tests` covers the
   verifier (pass / fail / inconclusive / secret detection / diff
   modes / `.nobluff.toml` config), the pre-commit hook example, the
   claim checklist, investigation log, and pull-request mode

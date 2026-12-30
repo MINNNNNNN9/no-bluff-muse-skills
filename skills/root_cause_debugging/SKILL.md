@@ -43,6 +43,8 @@ as you go; when narrowing down, follow
 
 - Run the original reproduction and show it passing. Then run the surrounding test suite and show nothing else broke.
 
+- Compare test names and outcomes across runs. Equal failure totals can hide a new regression. If proof_of_work is installed, use its `scripts/compare_tests.py` with the two JUnit XML reports. Check that the original failing test still exercises the same behaviour.
+
 - Add a regression test that encodes the smallest failing case. Name it after the behaviour, not the ticket number.
 
 - Report the root cause in one sentence, the evidence that identified it, and the check that now guards it. If the cause is still unknown, say so and describe the workaround as a workaround.

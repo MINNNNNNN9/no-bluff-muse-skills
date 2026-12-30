@@ -16,19 +16,25 @@
 
 - Run the reproduction again after the fix and compare the two outputs directly. A fix that was never seen failing is a guess.
 
+- When both runs produce JUnit XML, run `python3 scripts/compare_tests.py before.xml after.xml` from this skill folder. Read `references/test-comparison.md` for the supported format. Report new failures separately from existing ones. Investigate missing and newly skipped tests before claiming a fix.
+
 - Add or update a test that fails without your change and passes with it when the project has a test suite. Name the test in your report.
 
 ## Verify with the bundled checker
 
 - Run `python3 scripts/verify.py <project-root>` from this skill folder before you report completion on any coding task. Pass each file you claimed to create with `--claim`.
 
-- Read the verdict literally. `VERIFIED` lets you report done. `FAILED` sends you back to fix the named check. `INCONCLUSIVE` means you must say what could not be checked and why.
+- Use `--claim-nonempty` for outputs that must contain data. Check the contents separately when the claim depends on their meaning.
+
+- Read the verdict literally. Only `VERIFIED` lets you report done. For `FAILED`, fix the named check. For `PARTIALLY VERIFIED` or `INCONCLUSIVE` (exit 2), say what passed, what remains unverified and why. Using `--no-run` leaves test evidence missing.
 
 - Diff modes: default scans staged and unstaged changes plus untracked files. Use `--staged` before committing to scan only the index, and `--since <ref>` (e.g. `--since origin/main`) to scan committed branch changes (`git diff <ref>...HEAD`) during review. The secret/debug/TODO scan follows the selected mode. Outside a git repository the scan cannot run and the verdict is inconclusive, never verified.
 - Pass `--test-command` when detection picks the wrong suite or finds none. Never skip the test run silently and never report tests as passing when they did not run.
 - A project may pin defaults in `.nobluff.toml` at its root (`test_command`, `claim_files`, `exclude` scan-exclusion globs); flags override the config, and `--claim` adds to its `claim_files`. Unknown keys are an error, and the report names the config and its exclusions — an excluded path is skipped, never hidden.
 
 - Fix every secret finding before you report anything else. Explain each debug leftover and each new TODO you keep, or remove it.
+
+- Consult `references/verification-workflows.md` for snapshots, scope, npm review and isolated experiments. Use `--repeat` for intermittent failures. Investigate UNSTABLE runs and rerun stale evidence before reporting completion.
 
 ## Check the diff like a reviewer
 
