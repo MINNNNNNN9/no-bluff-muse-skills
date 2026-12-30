@@ -67,3 +67,28 @@ class Evidence(unittest.TestCase):
         self.assertEqual(self.cli("--check-snapshot", "proof.json").returncode, 0)
         self.test.write_text("# changed")
         self.assertIn("STALE", self.cli("--check-snapshot", "proof.json").stdout)
+
+    def test_experiments(self):
+        script = SCRIPT.with_name("experiment.py")
+        def experiment(*args):
+            return subprocess.run([sys.executable, str(script), "--suite",
+                                   "python3 -m unittest discover -s tests", *args],
+                                  cwd=self.root, text=True, capture_output=True)
+        target = self.root / "app.py"
+        target.write_text("ok = 2 == 3\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "bug")
+        target.write_text("ok = 2 == 2\n")
+        (self.root / "tests/test_app.py").write_text(
+            "import unittest, app\nclass T(unittest.TestCase):\n"
+            "    def test_ok(self): self.assertTrue(app.ok, 'wrong value')\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "fix")
+        args = ["fix", "--base", "HEAD~", "--test", "tests/test_app.py",
+                "--reproduce", "python3 -m unittest discover -s tests"]
+        r = experiment(*args, "--expect", "wrong value")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(experiment(*args, "--expect", "different").returncode, 2)
+        r = experiment("mutate", "app.py")
+        self.assertEqual(json.loads(r.stdout)["score"], 1)
+        self.assertEqual(target.read_text(), "ok = 2 == 2\n")
