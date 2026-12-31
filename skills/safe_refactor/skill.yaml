@@ -1,0 +1,5 @@
+name: "safe_refactor"
+title: "Safe Refactor"
+description: "Prove behaviour is preserved before and after a structural change with baseline checks, characterization tests, and diff verification."
+category: "Work and knowledge"
+include_in_prompt: true
