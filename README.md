@@ -119,8 +119,9 @@ the [verifier challenge](evals/CHALLENGE.md) locally.
 ```bash
 git clone https://github.com/MINNNNNNN9/no-bluff-muse-skills.git
 cd no-bluff-muse-skills
-python3 tools/install.py            # installs into ~/workspace/custom-skills
-python3 tools/install.py --dry-run  # preview first
+python3 tools/install.py              # installs into ~/workspace/custom-skills
+python3 tools/install.py --lang zh-TW # install translated SKILL.md when available
+python3 tools/install.py --dry-run    # preview first
 ```
 
 Then start a new Muse conversation so the skill list refreshes.

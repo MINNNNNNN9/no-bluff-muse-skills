@@ -30,6 +30,52 @@ def parse_simple_yaml(text: str) -> dict[str, str]:
     return fields
 
 
+LOCALE_RE = re.compile(r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
+
+
+def _lint_skill_markdown(label: str, body: str, require_english_connectors: bool) -> list[str]:
+    problems = []
+    if not body.startswith("# "):
+        problems.append(f"{label}: SKILL.md must start with a '# Title'")
+    if body.count("\n# ") or (body.startswith("# ") and "\n# " in body[2:]):
+        problems.append(f"{label}: SKILL.md must contain exactly one top-level title")
+    if "<" in body and ">" in body and re.search(r"<[A-Z][^>]*>", body):
+        problems.append(f"{label}: SKILL.md still contains placeholder text")
+    if require_english_connectors and "## Available connectors" not in body:
+        problems.append(f"{label}: SKILL.md missing 'Available connectors' section")
+    bullets = [line for line in body.splitlines() if line.startswith("- ")]
+    if len(bullets) < 5:
+        problems.append(f"{label}: SKILL.md has too few instruction bullets")
+    if SECRET_RE.search(body):
+        problems.append(f"{label}: SKILL.md appears to contain a secret")
+    return problems
+
+
+def lint_translations(folder: Path) -> list[str]:
+    translations_dir = folder / "translations"
+    if not translations_dir.exists():
+        return []
+    if not translations_dir.is_dir():
+        return [f"{folder.name}: translations must be a directory"]
+    problems: list[str] = []
+    for locale_dir in sorted(translations_dir.iterdir()):
+        if not locale_dir.is_dir():
+            problems.append(
+                f"{folder.name}/translations/{locale_dir.name}: expected locale directory"
+            )
+            continue
+        label = f"{folder.name}/translations/{locale_dir.name}"
+        if not LOCALE_RE.fullmatch(locale_dir.name):
+            problems.append(f"{label}: invalid BCP-47 locale folder name")
+        md_path = locale_dir / "SKILL.md"
+        if not md_path.exists():
+            problems.append(f"{label}: missing SKILL.md")
+            continue
+        body = md_path.read_text(encoding="utf-8")
+        problems.extend(_lint_skill_markdown(label, body, require_english_connectors=False))
+    return problems
+
+
 def lint_skill(folder: Path) -> list[str]:
     problems = []
     yaml_path = folder / "skill.yaml"
@@ -50,19 +96,8 @@ def lint_skill(folder: Path) -> list[str]:
         problems.append(f"{folder.name}: folder name must be snake_case")
 
     body = md_path.read_text(encoding="utf-8")
-    if not body.startswith("# "):
-        problems.append(f"{folder.name}: SKILL.md must start with a '# Title'")
-    if body.count("\n# ") or body.startswith("# ") and "\n# " in body[2:]:
-        problems.append(f"{folder.name}: SKILL.md must contain exactly one top-level title")
-    if "<" in body and ">" in body and re.search(r"<[A-Z][^>]*>", body):
-        problems.append(f"{folder.name}: SKILL.md still contains placeholder text")
-    if "## Available connectors" not in body:
-        problems.append(f"{folder.name}: SKILL.md missing 'Available connectors' section")
-    bullets = [line for line in body.splitlines() if line.startswith("- ")]
-    if len(bullets) < 5:
-        problems.append(f"{folder.name}: SKILL.md has too few instruction bullets")
-    if SECRET_RE.search(body):
-        problems.append(f"{folder.name}: SKILL.md appears to contain a secret")
+    problems.extend(_lint_skill_markdown(folder.name, body, require_english_connectors=True))
+    problems.extend(lint_translations(folder))
     return problems
 
 
