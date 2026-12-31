@@ -196,6 +196,10 @@ class Evidence(unittest.TestCase):
         r = experiment("mutate", "app.py")
         self.assertEqual(json.loads(r.stdout)["score"], 1)
         self.assertEqual(target.read_text(), "ok = 2 == 2\n")
+        # Path traversal outside checkout must still be rejected.
+        bad = experiment("mutate", "../outside.py")
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("path outside checkout", bad.stdout)
 
     def test_npm(self):
         def review():
