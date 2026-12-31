@@ -39,8 +39,9 @@ def verify(root, command):
 
 
 def local(root, name):
-    path = (root / name).resolve()
-    if not path.is_relative_to(root):
+    resolved_root = root.resolve()
+    path = (resolved_root / name).resolve()
+    if not path.is_relative_to(resolved_root):
         raise ValueError("path outside checkout")
     return path
 
