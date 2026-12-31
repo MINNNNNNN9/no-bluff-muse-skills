@@ -1,0 +1,5 @@
+name: "repo_onboarding"
+title: "Repo Onboarding"
+description: "Map an unfamiliar codebase (entry points, architecture, risk areas) with file-level evidence and explicit uninspected bounds."
+category: "Work and knowledge"
+include_in_prompt: true

@@ -76,6 +76,12 @@ exclude = ["fixtures/**", "*.snap"]  # 掃描時跳過的路徑
 （`compare_tests.py`）與 `verify.py` 證明行為一致，並誠實列出
 未驗證範圍。
 
+### repo_onboarding — 附檔案行號證據的程式碼庫導覽
+
+從設定檔與真實入口點出發，以 `path:line` 證據整理架構、資料流、
+可執行的建置測試指令與風險區域，指出文件與實作落差，並明確列出
+未檢視範圍，不靠資料夾名稱猜測。
+
 ## 驗證變更
 
 [驗證指南](skills/proof_of_work/references/verification-workflows.md) 包含暫存區測試、
