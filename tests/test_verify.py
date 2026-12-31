@@ -507,18 +507,23 @@ class TestRepoItself(unittest.TestCase):
             if folder.is_dir():
                 self.assertEqual(lint.lint_skill(folder), [], folder.name)
 
-    def test_installer_discovers_three_skills(self):
+    def test_installer_discovers_all_skills(self):
         names = [path.name for path in install.discover_skills()]
         self.assertEqual(
             names,
-            ["evidence_code_review", "proof_of_work", "root_cause_debugging"],
+            [
+                "evidence_code_review",
+                "proof_of_work",
+                "root_cause_debugging",
+                "safe_refactor",
+            ],
         )
 
     def test_installer_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "custom-skills"
             installed = install.install(target, dry_run=True)
-            self.assertEqual(len(installed), 3)
+            self.assertEqual(len(installed), 4)
             self.assertFalse(target.exists())
 
 

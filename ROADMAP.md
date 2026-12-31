@@ -34,7 +34,7 @@ behaviour, not just agent wording.
 
 - [ ] New skill: `repo_onboarding` — map an unfamiliar codebase
       (entry points, architecture, risk areas) with file-level evidence
-- [ ] New skill: `safe_refactor` — behaviour-preservation proof
+- [x] New skill: `safe_refactor` — behaviour-preservation proof
       before and after structural change
 - [x] verify.py language coverage: Java/Kotlin, Ruby, PHP test runners
 - [ ] Skill translations contributed by the community

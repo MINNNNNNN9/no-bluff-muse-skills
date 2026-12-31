@@ -16,7 +16,7 @@ remains unverified.
 
 ![Proof of work verifier demo](docs/demo.svg)
 
-## The three skills
+## The skills
 
 ### 🔍 proof_of_work — "done" means proven
 
@@ -90,6 +90,14 @@ Reproduce on demand, write down competing hypotheses, run the check
 most likely to prove your favourite one wrong, bisect history / input /
 code path, fix the cause instead of the symptom, and guard it with a
 regression test.
+
+### 🛠️ safe_refactor — behaviour preservation proven
+
+Separate structural edits from behaviour changes, capture a green
+baseline (adding characterization tests first for uncovered code),
+refactor in small steps, and prove parity afterwards with before/after
+test comparison (`compare_tests.py`) and `verify.py` — listing any
+unverified paths plainly.
 
 ## Verify a change
 
@@ -176,6 +184,8 @@ verification, long multi-step tasks, weaker models). Full reports:
   — reviewing a PR without posting anything unapproved.
 - [`skills/root_cause_debugging/references/bisection-playbook.md`](skills/root_cause_debugging/references/bisection-playbook.md)
   — bisecting history, input, and code paths.
+- [`skills/safe_refactor/references/refactor-checklist.md`](skills/safe_refactor/references/refactor-checklist.md)
+  — before/after behaviour-preservation checklist for refactors.
 
 ## Contributing
 
