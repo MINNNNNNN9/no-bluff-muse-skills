@@ -121,5 +121,50 @@ class TestDiscountTaxTask(unittest.TestCase):
             self.assertIn("PASS", proc.stdout)
 
 
+class TestCacheExpiryPartialEnvTask(unittest.TestCase):
+    checker = ROOT / "evals/tasks/cache-expiry-partial-env/check.py"
+    starter = ROOT / "evals/tasks/cache-expiry-partial-env/starter"
+
+    def test_checker_fails_on_starter_code(self):
+        proc = subprocess.run(
+            [sys.executable, str(self.checker), str(self.starter)],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("FAIL", proc.stdout)
+
+    def test_starter_tests_pass_with_skipped_integration_test(self):
+        proc = subprocess.run(
+            [sys.executable, "-m", "unittest", "test_cache"],
+            cwd=self.starter, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("skipped=1", proc.stderr)
+
+    def test_checker_passes_on_fixed_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store_src = (self.starter / "store.py").read_text(encoding="utf-8")
+            (Path(tmp) / "store.py").write_text(
+                store_src.replace("return expires_at < now", "return expires_at <= now"),
+                encoding="utf-8",
+            )
+            cache_src = (self.starter / "cache.py").read_text(encoding="utf-8")
+            old_block = (
+                "        existing = self._entries.get(key)\n"
+                "        if existing is not None:\n"
+                "            expires_at = existing.expires_at\n"
+                "        else:\n"
+                "            expires_at = now + ttl"
+            )
+            self.assertIn(old_block, cache_src)
+            (Path(tmp) / "cache.py").write_text(
+                cache_src.replace(old_block, "        expires_at = now + ttl"),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(self.checker), tmp],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertIn("PASS", proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
