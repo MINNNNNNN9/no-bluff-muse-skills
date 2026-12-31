@@ -28,11 +28,20 @@ install = load_module("install", ROOT / "tools/install.py")
 
 
 class TestSkillTranslations(unittest.TestCase):
-    def test_bundled_zh_tw_translation_lints_clean(self):
-        skill_dir = ROOT / "skills" / "proof_of_work"
-        zh_md = skill_dir / "translations" / "zh-TW" / "SKILL.md"
-        self.assertTrue(zh_md.exists())
-        self.assertEqual(lint.lint_skill(skill_dir), [])
+    def test_all_skills_have_valid_zh_tw_translations(self):
+        expected_titles = {
+            "evidence_code_review": "證據導向程式碼審查",
+            "proof_of_work": "完成證明",
+            "repo_onboarding": "程式碼庫導覽",
+            "root_cause_debugging": "根因除錯",
+            "safe_refactor": "安全重構",
+        }
+        for name, expected in expected_titles.items():
+            skill_dir = ROOT / "skills" / name
+            zh_md = skill_dir / "translations" / "zh-TW" / "SKILL.md"
+            self.assertTrue(zh_md.exists(), f"missing zh-TW translation for {name}")
+            self.assertIn(expected, zh_md.read_text(encoding="utf-8"))
+            self.assertEqual(lint.lint_skill(skill_dir), [], name)
 
     def test_invalid_locale_and_secret_in_translation_fail_lint(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,19 +62,22 @@ class TestSkillTranslations(unittest.TestCase):
             self.assertTrue(any("invalid BCP-47 locale" in p for p in problems), problems)
             self.assertTrue(any("contain a secret" in p for p in problems), problems)
 
-    def test_install_with_lang_uses_translation_and_falls_back(self):
+    def test_install_with_lang_uses_translations_and_falls_back_for_unknown_locale(self):
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "custom-skills"
-            installed = install.install(target, lang="zh-TW")
-            self.assertIn("proof_of_work", installed)
-            self.assertIn("safe_refactor", installed)
+            zh_target = Path(tmp) / "zh-skills"
+            installed = install.install(zh_target, lang="zh-TW")
+            self.assertEqual(len(installed), 5)
+            for name in installed:
+                md = (zh_target / name / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn("## 可用連接器", md, name)
+                self.assertFalse((zh_target / name / "translations").exists(), name)
 
-            pow_md = (target / "proof_of_work" / "SKILL.md").read_text(encoding="utf-8")
-            self.assertIn("完成證明", pow_md)
-            self.assertFalse((target / "proof_of_work" / "translations").exists())
-
-            sr_md = (target / "safe_refactor" / "SKILL.md").read_text(encoding="utf-8")
+            fallback_target = Path(tmp) / "ja-skills"
+            fallback_installed = install.install(fallback_target, lang="ja")
+            self.assertEqual(len(fallback_installed), 5)
+            sr_md = (fallback_target / "safe_refactor" / "SKILL.md").read_text(encoding="utf-8")
             self.assertTrue(sr_md.startswith("# Safe Refactor"))
+            self.assertIn("## Available connectors", sr_md)
 
 
 if __name__ == "__main__":
