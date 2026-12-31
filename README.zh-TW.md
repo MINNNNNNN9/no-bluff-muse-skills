@@ -94,8 +94,9 @@ exclude = ["fixtures/**", "*.snap"]  # 掃描時跳過的路徑
 ```bash
 git clone https://github.com/MINNNNNNN9/no-bluff-muse-skills.git
 cd no-bluff-muse-skills
-python3 tools/install.py            # 安裝到 ~/workspace/custom-skills
-python3 tools/install.py --dry-run  # 先預覽
+python3 tools/install.py              # 安裝到 ~/workspace/custom-skills
+python3 tools/install.py --lang zh-TW # 有對應翻譯時安裝繁體中文 SKILL.md
+python3 tools/install.py --dry-run    # 先預覽
 ```
 
 安裝後開一個新的 Muse 對話，skill 清單就會更新。

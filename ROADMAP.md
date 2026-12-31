@@ -37,7 +37,7 @@ behaviour, not just agent wording.
 - [x] New skill: `safe_refactor` — behaviour-preservation proof
       before and after structural change
 - [x] verify.py language coverage: Java/Kotlin, Ruby, PHP test runners
-- [ ] Skill translations contributed by the community
+- [x] Skill translations contributed by the community (`translations/<locale>/SKILL.md`, `--lang` installer flag, and linter support)
 
 ## Non-goals
 

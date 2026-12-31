@@ -17,6 +17,24 @@ Thanks for helping Muse bluff less.
   `references/`. Scripts must actually run; say what you tested.
 - No secrets, tokens, or personal data anywhere.
 
+## Translating a skill
+
+Community translations live inside each skill folder under
+`translations/<locale>/SKILL.md` using a BCP-47 locale tag (for
+example, `skills/proof_of_work/translations/zh-TW/SKILL.md` or
+`translations/es/SKILL.md`). Keep all CLI commands, script paths,
+flags, and verdict tokens (`VERIFIED`, `FAILED`, `PARTIALLY VERIFIED`,
+`INCONCLUSIVE`) verbatim so checks stay exact.
+
+Users can install translated skills with:
+
+```bash
+python3 tools/install.py --lang zh-TW
+```
+
+`tools/lint_skills.py` validates every `translations/<locale>/SKILL.md`
+automatically.
+
 ## Before you open a pull request
 
 ```bash
