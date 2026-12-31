@@ -514,6 +514,7 @@ class TestRepoItself(unittest.TestCase):
             [
                 "evidence_code_review",
                 "proof_of_work",
+                "repo_onboarding",
                 "root_cause_debugging",
                 "safe_refactor",
             ],
@@ -523,7 +524,7 @@ class TestRepoItself(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "custom-skills"
             installed = install.install(target, dry_run=True)
-            self.assertEqual(len(installed), 4)
+            self.assertEqual(len(installed), 5)
             self.assertFalse(target.exists())
 
 

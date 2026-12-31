@@ -99,6 +99,13 @@ refactor in small steps, and prove parity afterwards with before/after
 test comparison (`compare_tests.py`) and `verify.py` — listing any
 unverified paths plainly.
 
+### 🗺️ repo_onboarding — codebase maps with file-level evidence
+
+Trace real entry points, manifests, architecture, and risk areas from
+files actually read on disk (`path:line` citations and verified build/test
+commands), flag doc-vs-code mismatches, and end with an explicit
+Uninspected section instead of guessing from folder names.
+
 ## Verify a change
 
 [Verification workflows](skills/proof_of_work/references/verification-workflows.md)
@@ -186,6 +193,8 @@ verification, long multi-step tasks, weaker models). Full reports:
   — bisecting history, input, and code paths.
 - [`skills/safe_refactor/references/refactor-checklist.md`](skills/safe_refactor/references/refactor-checklist.md)
   — before/after behaviour-preservation checklist for refactors.
+- [`skills/repo_onboarding/references/onboarding-map.md`](skills/repo_onboarding/references/onboarding-map.md)
+  — evidence-backed onboarding map template with explicit uninspected bounds.
 
 ## Contributing
 

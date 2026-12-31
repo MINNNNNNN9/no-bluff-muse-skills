@@ -32,7 +32,7 @@ behaviour, not just agent wording.
 
 ## v0.3 — widen the net
 
-- [ ] New skill: `repo_onboarding` — map an unfamiliar codebase
+- [x] New skill: `repo_onboarding` — map an unfamiliar codebase
       (entry points, architecture, risk areas) with file-level evidence
 - [x] New skill: `safe_refactor` — behaviour-preservation proof
       before and after structural change
